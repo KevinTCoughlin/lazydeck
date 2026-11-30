@@ -67,6 +67,13 @@ jobs:
           cd python
           uv sync --frozen
           uv run --frozen python -m unittest discover -s . -p 'test_*.py'
+      # `go test` above runs only the seeds; give each target a short run.
+      - name: Fuzz
+        if: steps.changed.outputs.build == 'true'
+        run: |
+          for target in FuzzParseID FuzzParseScopes FuzzParseDevices FuzzAuthenticate; do
+            go test ./internal/apikey -run '^$' -fuzz "^${target}\$" -fuzztime 15s
+          done
       - name: Snapshot build
         if: steps.changed.outputs.build == 'true'
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
