@@ -267,11 +267,9 @@ func _connect() -> void:
 					% [LazyDeckServerLauncher.executable(), int(launch.get("pid", 0))]
 				)
 			)
-			for attempt in 20:
-				await get_tree().create_timer(0.25).timeout
-				located = LazyDeckConnectionLocator.load_connection()
-				if located.get("ok", false):
-					break
+			located = await LazyDeckServerLauncher.wait_for_connection(
+				get_tree(), int(launch.get("pid", 0))
+			)
 		elif launch.has("error"):
 			_log_line(str(launch["error"]))
 	if not located.get("ok", false):

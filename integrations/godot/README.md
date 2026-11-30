@@ -70,12 +70,21 @@ the job, and cancelled it. This validation used a fake unreachable
 device rather than real Steam hardware, so pairing and a successful
 upload still require hardware testing.
 
-**`api/server_launcher.gd` (auto-starting `lazydeck serve`) postdates
-that validation run and has not itself been exercised in a real
-editor.** It was checked with `gdformat`/`gdlint` only. The one thing
-most worth confirming first: `OS.create_process()`'s return value on
-both a successful spawn and a failed one (e.g. a missing executable),
-since that return value drives what the dock logs.
+`api/server_launcher.gd` (auto-starting `lazydeck serve`) is covered by
+`tests/autostart_test.gd`, which `scripts/godot-integration-test.sh` runs
+headlessly against Godot after the main test, with no server running. It
+checks:
+- auto-start disabled;
+- a missing executable;
+- an executable that exits at once;
+- a real start of `lazydeck serve --fixture`, with an API call to it;
+- that an existing connection file prevents a second spawn.
+
+On Linux and macOS, `OS.create_process()` returns a PID even when the
+executable does not exist: Godot forks first, and the child fails to exec.
+So the launcher resolves the executable (a path, or a `PATH` lookup)
+before it spawns. While it waits for the connection file, it stops as soon
+as the child has exited, rather than waiting out the five seconds.
 
 ## How it finds `lazydeck serve`
 
