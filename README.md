@@ -10,7 +10,8 @@
 A lazydocker-style terminal UI for managing a fleet of Steam devkits (Steam
 Machine, Steam Deck, ...) — pairing, deploying builds, checking status, and
 tailing logs from one keyboard-driven panel, instead of Valve's single-target
-PySDL2/imgui GUI.
+PySDL2/imgui GUI. Website and HTTP API reference:
+[lazydeck.dev](https://lazydeck.dev/).
 
 ![lazydeck refreshing a three-devkit fleet, listing games on a Steam Deck and deploying a build](docs/assets/demo.gif)
 
@@ -363,6 +364,7 @@ contains private output. Recordings under `recordings/` are ignored by git.
 ```bash
 just            # list all recipes
 just test       # Go + complete Python unit test suites
+just fuzz       # 15s per API-key fuzz target (`just fuzz 2m` for longer)
 just lint       # Go, Ruff, and shell lint
 just check      # CI-equivalent race/vet/test/lock checks
 just snapshot   # GoReleaser check plus local release snapshot
