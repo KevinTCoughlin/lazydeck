@@ -39,6 +39,11 @@ test:
     go test ./...
     cd {{python_dir}} && uv run --frozen python -m unittest discover -s . -p 'test_*.py' -v
 
+# `just test` runs only the seed corpus; nightly fuzzes 15s per target too.
+# Fuzz each API-key parser and the authenticator for `time` (default 15s).
+fuzz time="15s":
+    for target in FuzzParseID FuzzParseScopes FuzzParseDevices FuzzAuthenticate; do go test ./internal/apikey -run '^$' -fuzz "^${target}\$" -fuzztime {{time}}; done
+
 # Full lint pass: golangci-lint (falls back to go vet if not installed),
 # ruff (falls back to py_compile if not installed), plus gofmt.
 lint:
