@@ -13,6 +13,7 @@ namespace LazyDeck.Editor.Api
     /// UnityEngine.JsonUtility maps JSON fields to C# fields by exact name
     /// with no attribute-based renaming available.
     /// </summary>
+#pragma warning disable CS0649 // Fields are assigned by JsonUtility through reflection.
     [Serializable]
     internal sealed class ConnectionInfo
     {
@@ -22,4 +23,5 @@ namespace LazyDeck.Editor.Api
         public string token;
         public string api_version;
     }
+#pragma warning restore CS0649
 }
