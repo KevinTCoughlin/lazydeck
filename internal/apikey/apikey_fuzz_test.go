@@ -100,7 +100,7 @@ func FuzzParseDevices(f *testing.F) {
 		" deck , deck ,",
 		"living room,office",
 		"deck\n",
-		"deck​",
+		"deck\u200b",
 		"\xff",
 	} {
 		f.Add(seed)
