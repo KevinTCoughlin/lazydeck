@@ -51,12 +51,23 @@ server_log="${sandbox}/serve.log"
 "${LAZYDECK_BIN}" serve --fixture >"${server_log}" 2>&1 &
 server_pid=$!
 
+# The serve the autostart test spawns is not our child: find it through the
+# pid its connection file records.
+stop_autostarted() {
+  local pid
+  pid="$(sed -n 's/.*"pid": *\([0-9]*\).*/\1/p' "${connection_file}" 2>/dev/null || true)"
+  if [[ -n "${pid}" && "${pid}" != "${server_pid}" ]] && kill -0 "${pid}" 2>/dev/null; then
+    kill "${pid}" 2>/dev/null || true
+  fi
+}
+
 cleanup() {
   local status=$?
   if kill -0 "${server_pid}" 2>/dev/null; then
     kill "${server_pid}" 2>/dev/null || true
     wait "${server_pid}" 2>/dev/null || true
   fi
+  stop_autostarted
   if [[ ${status} -ne 0 ]]; then
     echo "--- lazydeck serve --fixture log ---" >&2
     cat "${server_log}" >&2 || true
@@ -102,3 +113,19 @@ echo "running Godot integration test..."
 "${GODOT_BIN}" --headless \
   --path "${ROOT}/examples/godot-demo" \
   --script "${ROOT}/integrations/godot/tests/integration_test.gd"
+
+# The auto-start test needs no server running: stop the fixture server and
+# make sure its connection file is gone, then let the plugin start its own
+# through a wrapper that adds --fixture.
+kill "${server_pid}" 2>/dev/null || true
+wait "${server_pid}" 2>/dev/null || true
+rm -f "${connection_file}"
+fixture_wrapper="${sandbox}/lazydeck-fixture"
+# Absolute: Godot runs it from the project directory, not from here.
+printf '#!/bin/sh\nexec "%s" "$@" --fixture\n' "$(realpath "${LAZYDECK_BIN}")" >"${fixture_wrapper}"
+chmod +x "${fixture_wrapper}"
+
+echo "running Godot auto-start test..."
+LAZYDECK_TEST_FIXTURE_BIN="${fixture_wrapper}" "${GODOT_BIN}" --headless \
+  --path "${ROOT}/examples/godot-demo" \
+  --script "${ROOT}/integrations/godot/tests/autostart_test.gd"
