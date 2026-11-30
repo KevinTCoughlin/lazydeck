@@ -119,6 +119,11 @@ container-godot ENGINE=ENGINE:
 integration-godot: build
     bash scripts/godot-integration-test.sh {{bin}}
 
+# Load the Godot plugin on the oldest Godot compat.gd claims, and run the
+# auto-start test there (downloads that editor; no export templates).
+integration-godot-floor: build
+    bash scripts/godot-floor-test.sh {{bin}}
+
 # Build and run the reproducible test container (kept for backward
 # compatibility; equivalent to `just container-check`).
 container-test: (container-check ENGINE)
