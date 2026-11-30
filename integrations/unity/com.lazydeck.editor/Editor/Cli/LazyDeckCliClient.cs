@@ -187,6 +187,7 @@ namespace LazyDeck.Editor.Cli
             return parsed.job.id;
         }
 
+#pragma warning disable CS0649 // Fields are assigned by JsonUtility through reflection.
         [Serializable]
         private sealed class CapabilitiesResponse
         {
@@ -228,5 +229,6 @@ namespace LazyDeck.Editor.Cli
         {
             public JobEntry job;
         }
+#pragma warning restore CS0649
     }
 }

@@ -20,6 +20,7 @@ namespace LazyDeck.Editor
         // Unity Editor available to verify against here (see
         // integrations/unity/README.md) — no reason to take on that risk
         // for DTOs that are otherwise free to make classes.
+#pragma warning disable CS0649 // Fields are assigned by JsonUtility through reflection.
         [Serializable]
         private sealed class DeviceEntry
         {
@@ -68,6 +69,7 @@ namespace LazyDeck.Editor
         {
             public JobEntry job;
         }
+#pragma warning restore CS0649
 
         private LazyDeckClient _client;
         private string _statusText = "Not connected";

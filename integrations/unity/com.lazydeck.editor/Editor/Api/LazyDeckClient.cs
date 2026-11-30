@@ -5,6 +5,7 @@ using UnityEngine.Networking;
 
 namespace LazyDeck.Editor.Api
 {
+#pragma warning disable CS0649 // Fields are assigned by JsonUtility through reflection.
     [Serializable]
     internal sealed class ApiErrorPayload
     {
@@ -17,6 +18,7 @@ namespace LazyDeck.Editor.Api
     {
         public ApiErrorPayload error;
     }
+#pragma warning restore CS0649
 
     /// <summary>
     /// The outcome of one LazyDeckClient request: either Ok with the raw

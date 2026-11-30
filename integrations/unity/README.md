@@ -138,15 +138,18 @@ else in it.
 
 ## Validation status
 
-The connect/devices/discover/pair sources compile without warnings
-against Unity 6.5's real managed editor assemblies.
+Every source in the package compiles without warnings against Unity
+6000.6.3's own editor assemblies. That covers connect, devices, discover
+and pair, plus build/deploy/logs/cancel, `Editor/Api/ServerLauncher.cs`
+and the `Editor/Cli/` batch-mode entry points. Run it yourself with
+`just check-unity` (`scripts/unity-compile-check.sh`). The script uses the
+newest install under `~/Unity/Hub/Editor`, or `UNITY_EDITOR_DATA`, and
+Unity's bundled compiler. It needs no license and installs nothing. It is
+not in CI, which has no Unity.
 
-**The build/deploy/logs/cancel additions, `Editor/Api/ServerLauncher.cs`
-(auto-starting `lazydeck serve`), and the `Editor/Cli/` batch-mode entry
-points have not been compiled against anything.** They were written
-without a Unity Editor or any C# compiler available, so they carry the
-same caveat the connect slice originally did — see the note in issue
-#23. The pieces most worth checking first in a real editor:
+Compiling proves the API calls and types line up; it does not run them.
+The parts written without an editor (see issue #23) still need a run in a
+real one. The pieces most worth checking first:
 
 - `BuildRunner.Build`'s `BuildPlayerOptions` shape and its handling of a
   `BuildReport` whose result isn't `Succeeded`.

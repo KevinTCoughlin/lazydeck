@@ -59,6 +59,11 @@ lint:
 # NUL-delimited (-print0/-d '') so this stays correct for any path name, and
 # guarded on a non-empty match so it never runs clang-format with zero files
 # (which would otherwise block reading a dry-run stdin).
+# Compile the Unity editor package against a local Unity install's own
+# assemblies (no license or Editor run needed). Not in CI: no Unity there.
+check-unity *ARGS:
+    bash scripts/unity-compile-check.sh {{ARGS}}
+
 lint-unreal:
     #!/usr/bin/env bash
     set -euo pipefail

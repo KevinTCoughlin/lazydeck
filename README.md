@@ -365,6 +365,7 @@ contains private output. Recordings under `recordings/` are ignored by git.
 just            # list all recipes
 just test       # Go + complete Python unit test suites
 just fuzz       # 15s per API-key fuzz target (`just fuzz 2m` for longer)
+just check-unity # compile the Unity package against a local Unity install
 just lint       # Go, Ruff, and shell lint
 just check      # CI-equivalent race/vet/test/lock checks
 just snapshot   # GoReleaser check plus local release snapshot
