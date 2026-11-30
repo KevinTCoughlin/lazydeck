@@ -6,3 +6,7 @@
 packaging/uv/
 python/.venv/
 python/vendor/devkit_client/**/__pycache__/
+
+# Godot writes a .uid beside each script when the demo project is imported
+# (the integration test does this). The plugin does not track them.
+integrations/godot/**/*.uid

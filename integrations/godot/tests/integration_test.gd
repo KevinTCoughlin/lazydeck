@@ -29,10 +29,18 @@ func _fail(message: String) -> void:
 
 
 func _run() -> void:
+	var failure: String = await _check_all()
+	if failure != "":
+		_fail(failure)
+		return
+	quit(0)
+
+
+## Empty when every step passed, otherwise the first failure.
+func _check_all() -> String:
 	var presets := LazyDeckExportRunner.list_preset_names()
 	if not presets.has("Linux"):
-		_fail("Linux export preset was not found in export_presets.cfg")
-		return
+		return "Linux export preset was not found in export_presets.cfg"
 
 	var export_directory := OS.get_environment("LAZYDECK_TEST_EXPORT_DIR")
 	if export_directory == "":
@@ -52,18 +60,23 @@ func _run() -> void:
 		"Linux", export_directory, "lazydeck-godot-demo.x86_64", false
 	)
 	if not export_result.get("ok", false):
-		_fail("Godot export failed: %s" % export_result.get("error", "unknown error"))
-		return
+		return "Godot export failed: %s" % export_result.get("error", "unknown error")
 	print("export: succeeded (%s)" % export_directory)
 
 	var located := LazyDeckConnectionLocator.load_connection()
 	if not located.get("ok", false):
-		_fail("connection discovery failed: %s" % located.get("error", "unknown error"))
-		return
+		return "connection discovery failed: %s" % located.get("error", "unknown error")
 
 	var client := LazyDeckClient.new(located["info"])
 	root.add_child(client)
+	var failure: String = await _check_read_endpoints(client)
+	if failure == "":
+		failure = await _check_deploy_and_cancel(client, device_id, game_id, export_directory)
+	return failure
 
+
+## health, capabilities and devices all answer.
+func _check_read_endpoints(client: LazyDeckClient) -> String:
 	for request in [
 		["health", client.get_health],
 		["capabilities", client.get_capabilities],
@@ -71,44 +84,41 @@ func _run() -> void:
 	]:
 		var result: Dictionary = await request[1].call()
 		if not result.get("ok", false):
-			_fail(
-				(
-					"%s request failed (status %s): %s"
-					% [
-						request[0],
-						result.get("status", 0),
-						result.get("error", {}).get("message", "unknown error"),
-					]
-				)
+			return (
+				"%s request failed (status %s): %s"
+				% [
+					request[0],
+					result.get("status", 0),
+					result.get("error", {}).get("message", "unknown error"),
+				]
 			)
-			return
 		print("%s: status %s" % [request[0], result.get("status", 0)])
+	return ""
 
+
+## A deploy is queued, cancelled, and polled until it reports cancelled.
+func _check_deploy_and_cancel(
+	client: LazyDeckClient, device_id: String, game_id: String, export_directory: String
+) -> String:
 	var deploy_result := await client.submit_deployment(device_id, game_id, export_directory)
 	if not deploy_result.get("ok", false):
-		_fail("deploy submission failed: %s" % deploy_result)
-		return
+		return "deploy submission failed: %s" % deploy_result
 	var job_id: String = deploy_result.get("data", {}).get("job", {}).get("id", "")
 	if job_id == "":
-		_fail("deploy response did not include a job id")
-		return
+		return "deploy response did not include a job id"
 	print("deploy: queued %s" % job_id)
 
 	var cancel_result := await client.cancel_job(job_id)
 	if not cancel_result.get("ok", false):
-		_fail("job cancellation failed: %s" % cancel_result)
-		return
+		return "job cancellation failed: %s" % cancel_result
 
 	for attempt in 20:
 		var job_result := await client.get_job(job_id)
 		if not job_result.get("ok", false):
-			_fail("job polling failed: %s" % job_result)
-			return
+			return "job polling failed: %s" % job_result
 		var status: String = job_result.get("data", {}).get("job", {}).get("status", "")
 		if status == "cancelled":
 			print("job: cancelled")
-			quit(0)
-			return
+			return ""
 		await create_timer(0.1).timeout
-
-	_fail("job did not reach cancelled state within 2s")
+	return "job did not reach cancelled state within 2s"
