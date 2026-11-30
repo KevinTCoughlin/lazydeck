@@ -1,8 +1,8 @@
 [tools]
 go = "1.27.4"
-python = "3.14.5"
-uv = "0.13.9"
-just = "1.58.0"
-goreleaser = "2.17.1"
+python = "3.14.10"
+uv = "0.13.10"
+just = "1.59.0"
+goreleaser = "2.20.3"
 golangci-lint = "2.15.0"
-syft = "1.51.0"
+syft = "1.57.2"
