@@ -45,7 +45,10 @@ whole directory so accompanying `.pck` and platform files are included.
 
 ## Requirements
 
-- Godot **4.3** or newer. The plugin checks this on load and refuses to
+- Godot **4.3** or newer. CI loads the plugin on 4.3 itself and runs the
+  auto-start test there (`just integration-godot-floor`,
+  `scripts/godot-floor-test.sh`, which reads the floor from `api/compat.gd`).
+  The plugin checks this on load and refuses to
   activate (with a clear editor error) below that floor, rather than
   loading partially and failing confusingly later. It's written to
   feature-detect anything from a newer Godot release through

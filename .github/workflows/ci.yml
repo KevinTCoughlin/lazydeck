@@ -202,6 +202,22 @@ jobs:
           persist-credentials: false
       - run: shellcheck install.sh packaging/deb/postinstall.sh scripts/*.sh
 
+  godot-floor:
+    name: Godot plugin on its oldest supported Godot
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.4"
+          cache: false
+      - run: go build -o lazydeck ./cmd/lazydeck
+      # Reads the floor from compat.gd, downloads that editor (no export
+      # templates), loads the plugin and runs the auto-start test.
+      - run: bash scripts/godot-floor-test.sh ./lazydeck
+
   gdscript:
     name: GDScript lint (Godot plugin)
     runs-on: ubuntu-latest
