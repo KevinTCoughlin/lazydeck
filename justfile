@@ -51,6 +51,7 @@ lint:
     if command -v golangci-lint >/dev/null; then golangci-lint run ./...; else go vet ./...; fi
     cd {{python_dir}} && uv run --frozen ruff check .
     shellcheck install.sh packaging/deb/postinstall.sh scripts/*.sh
+    just lint-godot
     if command -v clang-format >/dev/null; then just lint-unreal; fi
 
 # Check integrations/unreal/'s C++ against its .clang-format (Epic's coding
@@ -59,6 +60,12 @@ lint:
 # NUL-delimited (-print0/-d '') so this stays correct for any path name, and
 # guarded on a non-empty match so it never runs clang-format with zero files
 # (which would otherwise block reading a dry-run stdin).
+# gdformat --check and gdlint over the Godot plugin, its tests and the demo,
+# at the gdtoolkit version CI pins.
+lint-godot:
+    uvx --from gdtoolkit==4.5.0 gdformat --check integrations/godot examples/godot-demo
+    uvx --from gdtoolkit==4.5.0 gdlint integrations/godot examples/godot-demo
+
 # Compile the Unity editor package against a local Unity install's own
 # assemblies (no license or Editor run needed). Not in CI: no Unity there.
 check-unity *ARGS:
