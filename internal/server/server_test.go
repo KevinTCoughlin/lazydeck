@@ -542,3 +542,59 @@ func TestLogsSyncGameIDIsOptional(t *testing.T) {
 		t.Fatalf("status = %d, want 202 with no game_id, since sync_logs always fetches the full log/minidump directory", resp.StatusCode)
 	}
 }
+
+// A handler's own 404 already carries the JSON envelope with a specific
+// message (api/fixtures/error_not_found.json documents `no configured
+// device "nope"`). jsonErrorInterceptor is only meant to replace net/http's
+// plain-text 404/405 bodies, so it must leave that message alone.
+func TestHandlerNotFoundKeepsItsMessage(t *testing.T) {
+	_, ts := newTestServer(&fakeClient{})
+	defer ts.Close()
+
+	cases := []struct{ method, path, message string }{
+		{"GET", "/v1/devices/nope/status", `no configured device "nope"`},
+		{"POST", "/v1/devices/nope/pair", `no configured device "nope"`},
+		{"GET", "/v1/jobs/job_0000000000000000", "job not found"},
+		{"DELETE", "/v1/jobs/job_0000000000000000", "job not found"},
+	}
+	for _, tc := range cases {
+		resp := doRequest(t, ts, tc.method, tc.path, nil, testToken)
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("%s %s: status = %d, want 404", tc.method, tc.path, resp.StatusCode)
+		}
+		body := decodeBody[errorEnvelope](t, resp)
+		if body.Error.Kind != "not-found" || body.Error.Message != tc.message {
+			t.Fatalf("%s %s: error = %+v, want not-found %q", tc.method, tc.path, body.Error, tc.message)
+		}
+	}
+}
+
+// json.Decoder.More reports false before a closing '}' or ']', so a body
+// with a stray closer after the object passed the trailing-data check and
+// the deploy was accepted.
+func TestDecodeJSONBodyRejectsTrailingCloser(t *testing.T) {
+	fc := &fakeClient{}
+	_, ts := newTestServer(fc, config.Device{Name: "deck-1", Machine: "steamdeck.local"})
+	defer ts.Close()
+
+	for _, body := range []string{
+		`{"game_id":"mygame","directory":"/tmp/build"}}`,
+		`{"game_id":"mygame","directory":"/tmp/build"}]`,
+	} {
+		req, _ := http.NewRequest("POST", ts.URL+"/v1/devices/deck-1/deployments", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+testToken)
+		resp, err := ts.Client().Do(req)
+		if err != nil {
+			t.Fatalf("Do: %v", err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("body %s: status = %d, want 400", body, resp.StatusCode)
+		}
+	}
+	fc.mu.Lock()
+	defer fc.mu.Unlock()
+	if fc.deployCalls != 0 {
+		t.Fatalf("deployCalls = %d, want 0", fc.deployCalls)
+	}
+}
