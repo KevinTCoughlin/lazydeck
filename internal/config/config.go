@@ -333,11 +333,17 @@ func migrateLegacyPath(newPath, filename string) {
 		return // OS-native dir already matches the documented one (e.g. Linux)
 	}
 	legacyPath := filepath.Join(legacyDir, filename)
+	info, err := os.Stat(legacyPath)
+	if err != nil {
+		return
+	}
 	data, err := os.ReadFile(legacyPath)
 	if err != nil {
 		return
 	}
-	if err := writeFileAtomic(newPath, data, 0o644); err != nil {
+	// Keep the legacy file's permissions: api-keys.json is 0600, and a
+	// fixed 0644 would make the moved key store readable by other users.
+	if err := writeFileAtomic(newPath, data, info.Mode().Perm()); err != nil {
 		return
 	}
 	_ = os.Remove(legacyPath)
