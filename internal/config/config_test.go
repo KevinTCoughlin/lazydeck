@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -390,6 +391,45 @@ machine = "192.168.1.137"
 	}
 	if len(cfg.Devices) != 1 || cfg.Devices[0].Machine != "192.168.1.137" {
 		t.Fatalf("unexpected devices after migration: %+v", cfg.Devices)
+	}
+}
+
+// TestAPIKeysPathMigrationKeepsPrivateMode guards the key store's
+// permissions across the legacy-location move: a 0600 api-keys.json at the
+// OS-native directory must still be 0600 at the documented path, not 0644.
+func TestAPIKeysPathMigrationKeepsPrivateMode(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", "")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	legacyDir, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatalf("os.UserConfigDir: %v", err)
+	}
+	legacyDir = filepath.Join(legacyDir, "lazydeck")
+	if legacyDir == filepath.Join(home, ".config", "lazydeck") {
+		t.Skip("this OS's UserConfigDir already matches the documented ~/.config path; nothing to migrate")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix permission bits don't apply on Windows")
+	}
+	if err := os.MkdirAll(legacyDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(legacyDir, "api-keys.json"), []byte(`{"keys":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	path, err := APIKeysPath()
+	if err != nil {
+		t.Fatalf("APIKeysPath: %v", err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat migrated key store: %v", err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Fatalf("migrated api-keys.json mode = %o, want 600", got)
 	}
 }
 
