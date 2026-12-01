@@ -1,0 +1,266 @@
+name: Nix vendorHash
+
+# Dependabot gomod bumps change go.sum and leave flake.nix vendorHash stale,
+# so the Nix flake job fails and the PR cannot merge. Compute the hash, commit
+# it to the Dependabot branch, and start CI on that commit.
+#
+# Trigger is pull_request, not pull_request_target. The workflow file that
+# runs is the one merged with the PR (Dependabot does not edit this file),
+# and a normal pull_request checkout is the untrusted-code path CI already
+# uses. pull_request_target plus a checkout of the PR head is the pattern
+# Scorecard flags.
+#
+# GITHUB_TOKEN: Dependabot-triggered pull_request runs are read-only unless
+# permissions below widen the token. contents: write pushes the one-line
+# hash update. actions: write cancels the in-progress CI run and dispatches
+# a replacement. pull-requests: write squash-merges a labeled patch/minor
+# update after that run is green. The push uses GITHUB_TOKEN on purpose:
+# pushes authenticated with it do not start workflows, so this file cannot
+# loop. workflow_dispatch is the exception, and that is how the replacement
+# CI run is started. workflow_run listeners (Dependabot auto-merge) do not
+# see a run that GITHUB_TOKEN dispatched, so this workflow merges labeled
+# PRs itself, with the same label, author, and --match-head-commit checks.
+#
+# Runners: ubuntu-latest only. The replacement CI is the existing workflow.
+# Cancelling the in-progress Dependabot CI run before the hash build means
+# Go (macos-latest) and Python (macos-latest) — required by the main ruleset
+# — run on the updated commit, not a second time on the stale one.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - go.mod
+      - go.sum
+
+permissions:
+  contents: write
+  actions: write
+  pull-requests: write
+
+concurrency:
+  group: nix-vendor-hash-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Update flake vendorHash
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'dependabot/go_modules/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Refuse a modified updater
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "${BASE}"
+          if ! git diff --quiet "${BASE}" HEAD -- \
+            scripts/update-nix-vendor-hash.sh \
+            .github/workflows/nix-vendor-hash.yml; then
+            echo "This PR changes the vendorHash updater; not running it with a write token." >&2
+            exit 1
+          fi
+
+      - name: Cancel in-progress Dependabot CI
+        id: cancel
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          ids=""
+          # CI is triggered by the same pull_request. Wait until that run
+          # exists so its macOS jobs can be cancelled before they bill, then
+          # the replacement run below is the only full CI. Match the commit,
+          # not the branch, so a later workflow_dispatch run is left alone.
+          for _ in $(seq 1 15); do
+            ids="$(
+              gh run list --workflow ci.yml --commit "${HEAD_SHA}" --limit 20 \
+                --json databaseId,status \
+                --jq '.[] | select(.status != "completed") | .databaseId'
+            )"
+            if [[ -n "${ids}" ]]; then
+              break
+            fi
+            sleep 4
+          done
+          while IFS= read -r id; do
+            [[ -z "${id}" ]] && continue
+            echo "Cancelling CI run ${id}"
+            gh run cancel "${id}" || true
+          done <<< "${ids}"
+          {
+            echo "ids<<EOF"
+            printf '%s\n' "${ids}"
+            echo "EOF"
+          } >> "${GITHUB_OUTPUT}"
+
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+
+      - name: Compute vendorHash
+        id: hash
+        env:
+          # The flake build vendors whatever go.sum names. Do not leave a
+          # write token in that step.
+          GITHUB_TOKEN: ""
+          GH_TOKEN: ""
+        run: |
+          set -euo pipefail
+          scripts/update-nix-vendor-hash.sh
+          if git diff --quiet -- flake.nix; then
+            echo "changed=false" >> "${GITHUB_OUTPUT}"
+          else
+            echo "changed=true" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Commit and push vendorHash
+        id: push
+        if: steps.hash.outputs.changed == 'true'
+        env:
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -euo pipefail
+          names="$(git diff --name-only)"
+          if [[ "${names}" != "flake.nix" ]]; then
+            echo "vendorHash update touched unexpected files: ${names}" >&2
+            exit 1
+          fi
+          mapfile -t lines < <(git diff -U0 -- flake.nix | grep -E '^[+-]' | grep -vE '^[+-]{3}' || true)
+          if [[ "${#lines[@]}" -ne 2 ]]; then
+            echo "vendorHash update was not a one-line change" >&2
+            printf '%s\n' "${lines[@]}" >&2
+            exit 1
+          fi
+          [[ "${lines[0]}" =~ ^-.*vendorHash\ =\ \"sha256-[A-Za-z0-9+/]+=+\"\;$ ]]
+          [[ "${lines[1]}" =~ ^\+.*vendorHash\ =\ \"sha256-[A-Za-z0-9+/]+=+\"\;$ ]]
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add flake.nix
+          git commit -m "ci(nix): update flake vendorHash for the Go module bump"
+          askpass="$(mktemp)"
+          chmod 700 "${askpass}"
+          printf '%s\n' \
+            '#!/bin/sh' \
+            'case "$1" in' \
+            '  *Username*) printf "%s\\n" "x-access-token" ;;' \
+            '  *) printf "%s\\n" "${PUSH_TOKEN}" ;;' \
+            'esac' > "${askpass}"
+          PUSH_TOKEN="${GITHUB_TOKEN}" GIT_ASKPASS="${askpass}" GIT_TERMINAL_PROMPT=0 \
+            git push origin "HEAD:${BRANCH}"
+          rm -f "${askpass}"
+          echo "sha=$(git rev-parse HEAD)" >> "${GITHUB_OUTPUT}"
+
+      - name: Restore cancelled CI
+        id: restore
+        if: always() && steps.cancel.outcome == 'success' && (steps.hash.outputs.changed != 'true' || steps.push.outcome == 'failure')
+        env:
+          IDS: ${{ steps.cancel.outputs.ids }}
+          CHANGED: ${{ steps.hash.outputs.changed }}
+        run: |
+          set -euo pipefail
+          # The hash already matched, the build failed, or the push failed.
+          # Put the Dependabot CI run back. Watch it only when the hash was
+          # already correct, so a labeled PR still merges if that rerun does
+          # not notify Dependabot auto-merge.
+          first=""
+          while IFS= read -r id; do
+            [[ -z "${id}" ]] && continue
+            if [[ ! "${id}" =~ ^[0-9]+$ ]]; then
+              echo "refusing non-numeric run id" >&2
+              exit 1
+            fi
+            echo "Rerunning CI run ${id}"
+            gh run rerun "${id}" || true
+            if [[ -z "${first}" ]]; then
+              first="${id}"
+            fi
+          done <<< "${IDS}"
+          if [[ -z "${first}" || "${CHANGED}" != "false" ]]; then
+            echo "green=false" >> "${GITHUB_OUTPUT}"
+            if [[ -z "${first}" ]]; then
+              echo "No cancelled CI run to restore."
+            fi
+            exit 0
+          fi
+          gh run watch "${first}" --exit-status
+          echo "green=true" >> "${GITHUB_OUTPUT}"
+
+      - name: Dispatch replacement CI
+        id: ci
+        if: steps.hash.outputs.changed == 'true'
+        env:
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          SHA: ${{ steps.push.outputs.sha }}
+          PREVIOUS: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          # Drop a Dependabot CI run that started during the hash build.
+          # It is still on the pre-fix commit; the replacement is SHA.
+          stale="$(
+            gh run list --workflow ci.yml --commit "${PREVIOUS}" --limit 20 \
+              --json databaseId,status \
+              --jq '.[] | select(.status != "completed") | .databaseId'
+          )"
+          while IFS= read -r id; do
+            [[ -z "${id}" ]] && continue
+            echo "Cancelling late CI run ${id}"
+            gh run cancel "${id}" || true
+          done <<< "${stale}"
+          gh workflow run ci.yml --ref "${BRANCH}"
+          run_id=""
+          for _ in $(seq 1 30); do
+            run_id="$(
+              gh run list --workflow ci.yml --branch "${BRANCH}" --event workflow_dispatch --limit 10 \
+                --json databaseId,headSha,createdAt \
+                --jq "[.[] | select(.headSha == \"${SHA}\")] | first | .databaseId"
+            )"
+            if [[ "${run_id}" =~ ^[0-9]+$ ]]; then
+              break
+            fi
+            run_id=""
+            sleep 4
+          done
+          if [[ -z "${run_id}" ]]; then
+            echo "Replacement CI run did not appear for ${SHA}" >&2
+            exit 1
+          fi
+          echo "run=${run_id}" >> "${GITHUB_OUTPUT}"
+          gh run watch "${run_id}" --exit-status
+
+      - name: Merge labeled patch or minor update
+        if: steps.ci.outcome == 'success' || (steps.hash.outputs.changed == 'false' && steps.restore.outputs.green == 'true')
+        env:
+          # Actions secrets are not visible on a Dependabot pull_request, so
+          # this is GITHUB_TOKEN unless the same credential is also stored as
+          # a Dependabot secret. A GITHUB_TOKEN merge does not start the push
+          # workflows on main; RELEASE_BOT_TOKEN does. Same choice as
+          # dependabot-auto-merge.yml.
+          GH_TOKEN: ${{ secrets.RELEASE_BOT_TOKEN || secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          SHA: ${{ steps.push.outputs.sha || github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          pr="$(gh pr list --repo "${GITHUB_REPOSITORY}" --state open --head "${BRANCH}" \
+            --json number,author,headRefOid,labels \
+            --jq ".[] | select((.author.login == \"app/dependabot\" or .author.login == \"dependabot[bot]\") and .headRefOid == \"${SHA}\" and any(.labels[]; .name == \"dependabot:auto-merge\")) | .number")"
+          if [[ -z "${pr}" ]]; then
+            echo "No open, labeled Dependabot PR at ${SHA}; leaving it for review."
+            exit 0
+          fi
+          if ! gh pr merge "${pr}" --repo "${GITHUB_REPOSITORY}" --squash --match-head-commit "${SHA}"; then
+            state="$(gh pr view "${pr}" --repo "${GITHUB_REPOSITORY}" --json state --jq .state)"
+            if [[ "${state}" == "MERGED" ]]; then
+              echo "PR ${pr} is already merged."
+              exit 0
+            fi
+            exit 1
+          fi

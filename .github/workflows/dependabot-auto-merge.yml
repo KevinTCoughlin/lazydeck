@@ -4,6 +4,11 @@ name: Dependabot auto-merge
 # exact commit, so dependency hygiene doesn't pile up as manual work. Major
 # updates are left for a human.
 #
+# Go module bumps also need a new flake vendorHash. nix-vendor-hash.yml
+# commits that hash and merges a labeled PR itself after the replacement CI
+# run: the push uses GITHUB_TOKEN, which does not emit the workflow_run
+# event this job listens for.
+#
 #   1. pull_request (Dependabot only): classify the update with
 #      fetch-metadata and label non-major ones `dependabot:auto-merge`.
 #   2. workflow_run (CI completed successfully on a labeled Dependabot PR):
