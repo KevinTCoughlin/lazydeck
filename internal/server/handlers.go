@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"path/filepath"
@@ -416,7 +417,9 @@ func decodeJSONBody(w http.ResponseWriter, r *http.Request, v any) error {
 	if err := dec.Decode(v); err != nil {
 		return fmt.Errorf("decoding request body: %w", err)
 	}
-	if dec.More() {
+	// Decoder.More is false before a closing '}' or ']', so it would let
+	// a stray closer through; only a clean EOF means nothing follows.
+	if err := dec.Decode(&json.RawMessage{}); !errors.Is(err, io.EOF) {
 		return errors.New("request body must contain a single JSON value")
 	}
 	return nil

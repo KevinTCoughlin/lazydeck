@@ -210,7 +210,9 @@ func jsonNotFoundHandler(next http.Handler) http.Handler {
 
 // jsonErrorInterceptor swallows a plain-text 404/405 body from the wrapped
 // handler and substitutes writeErrorStatus's JSON envelope instead; any
-// other status passes through untouched.
+// other status passes through untouched, and so does a 404 a handler wrote
+// itself (writeError sets the JSON Content-Type before WriteHeader), so its
+// specific message isn't replaced with a generic "Not Found".
 type jsonErrorInterceptor struct {
 	http.ResponseWriter
 	status  int
@@ -218,7 +220,8 @@ type jsonErrorInterceptor struct {
 }
 
 func (w *jsonErrorInterceptor) WriteHeader(status int) {
-	if status == http.StatusNotFound || status == http.StatusMethodNotAllowed {
+	if (status == http.StatusNotFound || status == http.StatusMethodNotAllowed) &&
+		w.Header().Get("Content-Type") != "application/json" {
 		w.status = status
 		return
 	}
