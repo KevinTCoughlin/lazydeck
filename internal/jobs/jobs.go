@@ -312,7 +312,6 @@ func (m *Manager) pruneLocked() {
 
 func (m *Manager) execute(ctx context.Context, job *Job, run Run) {
 	defer m.wg.Done()
-	defer m.releaseDevice(job.DeviceID)
 	// A panic in run used to skip finish, leaving the job running forever
 	// (never pruned, SSE subscribers waiting) while releaseDevice still
 	// dropped the device lock. finish is the only path to a terminal state.
@@ -370,6 +369,12 @@ func (m *Manager) execute(ctx context.Context, job *Job, run Run) {
 // documented behavior. onComplete is called under a recover guard: a panic
 // in a notification hook must not take down the whole serve process.
 func (m *Manager) finish(job *Job, status Status, message string, jobErr *Error) {
+	// Free the device before the terminal event is published: a caller
+	// that sees the job finish (poll, SSE, or the completion hook) may
+	// submit the device's next job at once, and must not get
+	// ErrDeviceBusy for a job that is already over. run has returned (or
+	// never started) on every path that reaches here.
+	m.releaseDevice(job)
 	job.markFinished(status, message, jobErr)
 
 	m.mu.Lock()
@@ -416,9 +421,12 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	}
 }
 
-func (m *Manager) releaseDevice(deviceID string) {
+// releaseDevice frees job's device, unless another job already holds it.
+func (m *Manager) releaseDevice(job *Job) {
 	m.mu.Lock()
-	delete(m.deviceBusy, deviceID)
+	if m.deviceBusy[job.DeviceID] == job.ID {
+		delete(m.deviceBusy, job.DeviceID)
+	}
 	m.mu.Unlock()
 }
 

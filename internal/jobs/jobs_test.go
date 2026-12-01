@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -439,4 +440,38 @@ func TestPruneOnFinishDropsTerminalJobsWithoutAnotherSubmit(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
+}
+
+// A client that sees a job reach a terminal state (GET /v1/jobs/{id}, the
+// SSE stream, or the completion hook) must be able to submit the device's
+// next job straight away. The device used to stay busy until execute's
+// deferred release ran, after finish had published the terminal event and
+// run the completion hook (the server's hook writes and fsyncs the audit
+// log), so a follow-up submit in that window got ErrDeviceBusy.
+func TestDeviceFreeOnceJobIsTerminal(t *testing.T) {
+	m := NewManager(2)
+	hookRunning := make(chan struct{})
+	releaseHook := make(chan struct{})
+	var once sync.Once
+	m.SetOnComplete(func(Snapshot) {
+		once.Do(func() {
+			close(hookRunning)
+			<-releaseHook
+		})
+	})
+	defer close(releaseHook)
+
+	first, err := m.Submit("deck-1", "deploy", func(ctx context.Context, report func(string)) error { return nil })
+	if err != nil {
+		t.Fatalf("first Submit: %v", err)
+	}
+	<-hookRunning
+	if snap := first.Snapshot(); !snap.Status.terminal() {
+		t.Fatalf("status = %s, want terminal while the completion hook runs", snap.Status)
+	}
+	second, err := m.Submit("deck-1", "deploy", func(ctx context.Context, report func(string)) error { return nil })
+	if err != nil {
+		t.Fatalf("Submit after the previous job reached %s: %v", first.Snapshot().Status, err)
+	}
+	waitTerminal(t, second, time.Second)
 }
