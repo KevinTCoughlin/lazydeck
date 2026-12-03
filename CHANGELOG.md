@@ -11,6 +11,20 @@ the last release are collected in the open `chore(main): release …` pull
 request rather than an Unreleased section here. Earlier entries follow
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.3](https://github.com/KevinTCoughlin/lazydeck/compare/v0.5.2...v0.5.3) (2026-12-03)
+
+
+### Fixed
+
+* **config:** keep a migrated file's permissions ([#144](https://github.com/KevinTCoughlin/lazydeck/issues/144)) ([7e56f6f](https://github.com/KevinTCoughlin/lazydeck/commit/7e56f6fdd530cae785e485fb815972d92ad63491))
+* **godot:** refuse a missing lazydeck before spawning and test auto-start ([#133](https://github.com/KevinTCoughlin/lazydeck/issues/133)) ([fd8d7b1](https://github.com/KevinTCoughlin/lazydeck/commit/fd8d7b1295e5a1c95df9ec218bdb36163077326e))
+* **server:** keep 404 messages, reject stray JSON closers, free devices when jobs finish ([#143](https://github.com/KevinTCoughlin/lazydeck/issues/143)) ([47899ba](https://github.com/KevinTCoughlin/lazydeck/commit/47899bae383786ce51171bf8f94e5518ee720a50))
+
+
+### Dependencies
+
+* bump github.com/modelcontextprotocol/go-sdk from 1.8.0 to 1.9.0 in the go-dependencies group ([#139](https://github.com/KevinTCoughlin/lazydeck/issues/139)) ([ff34f00](https://github.com/KevinTCoughlin/lazydeck/commit/ff34f009737470439306bf51afd2aaeb7a20e1a0))
+
 ## [0.5.2](https://github.com/KevinTCoughlin/lazydeck/compare/v0.5.1...v0.5.2) (2026-11-27)
 
 
