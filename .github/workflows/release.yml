@@ -138,7 +138,7 @@ jobs:
           go-version: "1.27.4"
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.13.10"
+          version: "0.13.12"
       - run: go vet ./...
       - run: go test -race ./...
       - name: Python tests (frozen)
@@ -173,7 +173,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.13.10"
+          version: "0.13.12"
       - name: Install Syft
         uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
@@ -348,7 +348,7 @@ jobs:
           ref: ${{ needs.plan.outputs.tag }}
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.13.10"
+          version: "0.13.12"
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       # Exercise what users actually download -- the published assets via
       # install.sh -- rather than the workspace's dist/.
