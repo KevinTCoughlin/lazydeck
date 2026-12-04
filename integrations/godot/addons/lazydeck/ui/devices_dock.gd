@@ -349,9 +349,13 @@ func _on_pair_pressed() -> void:
 	var device: Dictionary = _devices[selected[0]]
 	var device_id: String = device.get("id", "")
 	_log_line("Pairing %s..." % device_id)
+	_busy = true
+	_update_buttons()
 	var result := await client.pair_device(device_id)
 	if _client != client:
 		return
+	_busy = false
+	_update_buttons()
 	if result.get("ok", false):
 		_log_line("Paired %s." % device_id)
 	else:
@@ -365,9 +369,16 @@ func _on_discover_pressed() -> void:
 	var client := _client
 	_discovered_list.clear()
 	_log_line("Discovering devkits on the LAN...")
+	# Discover holds the request open for its whole timeout (5 s by
+	# default): keep the other actions off until it answers, as the Unity
+	# window does.
+	_busy = true
+	_update_buttons()
 	var result := await client.discover_devices()
 	if _client != client:
 		return
+	_busy = false
+	_update_buttons()
 	if not result.get("ok", false):
 		_log_line("Discover failed: %s" % _error_message(result))
 		return

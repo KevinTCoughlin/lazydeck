@@ -71,6 +71,8 @@ func _check_all() -> String:
 	root.add_child(client)
 	var failure: String = await _check_read_endpoints(client)
 	if failure == "":
+		failure = await _check_overlapping_requests(client)
+	if failure == "":
 		failure = await _check_deploy_and_cancel(client, device_id, game_id, export_directory)
 	return failure
 
@@ -93,6 +95,26 @@ func _check_read_endpoints(client: LazyDeckClient) -> String:
 				]
 			)
 		print("%s: status %s" % [request[0], result.get("status", 0)])
+	return ""
+
+
+## Two requests started in the same frame both answer. The dock does this
+## when Cancel is clicked while its poll loop has a GET in flight.
+func _check_overlapping_requests(client: LazyDeckClient) -> String:
+	var results := {}
+	var store := func(key: String, call: Callable) -> void: results[key] = await call.call()
+	store.call("health", client.get_health)
+	store.call("devices", client.list_devices)
+	for attempt in 50:
+		if results.size() == 2:
+			break
+		await create_timer(0.1).timeout
+	for key in ["health", "devices"]:
+		if not results.has(key):
+			return "overlapping %s request never completed" % key
+		if not results[key].get("ok", false):
+			return "overlapping %s request failed: %s" % [key, results[key]]
+	print("overlap: two requests in flight at once both answered")
 	return ""
 
 
