@@ -10,37 +10,24 @@ extends Node
 ## every response shape, since callers here are just UI code that reads a
 ## couple of fields.
 ##
-## An HTTPRequest can only have one request in flight at a time; concurrent
-## calls on the same LazyDeckClient are rejected with a "busy" error rather
-## than silently queuing or corrupting each other's response.
+## An HTTPRequest node carries one request at a time, so each call gets its
+## own and frees it when the response arrives. Calls may overlap: the dock
+## cancels a job while its poll loop has a GET in flight, and a cancel that
+## was refused as "busy" (or a poll refused while the cancel was in flight)
+## left the dock reporting a failure for a job that was still running.
 
 var base_url: String
 var _token: String
-var _http: HTTPRequest
-var _busy := false
 
 
 func _init(connection: LazyDeckConnectionInfo) -> void:
 	base_url = connection.base_url
 	_token = connection.token
-	# Built here (off-tree) rather than in _ready(), so _http exists the
-	# instant this object is constructed and callers never have to worry
-	# about _ready() ordering relative to their first request() call.
-	_http = HTTPRequest.new()
-	add_child(_http)
 
 
 ## Performs one request and awaits its completion. path is a /v1/... route;
 ## body, when non-empty, is JSON-encoded as the request body.
 func request(method: HTTPClient.Method, path: String, body: Dictionary = {}) -> Dictionary:
-	if _busy:
-		return {
-			"ok": false,
-			"status": 0,
-			"error":
-			{"kind": "internal", "message": "a request is already in flight on this client"}
-		}
-
 	var headers := PackedStringArray(
 		[
 			"Authorization: Bearer %s" % _token,
@@ -49,10 +36,11 @@ func request(method: HTTPClient.Method, path: String, body: Dictionary = {}) -> 
 	)
 	var body_text := "" if body.is_empty() else JSON.stringify(body)
 
-	_busy = true
-	var start_err := _http.request(base_url + path, headers, method, body_text)
+	var http := HTTPRequest.new()
+	add_child(http)
+	var start_err := http.request(base_url + path, headers, method, body_text)
 	if start_err != OK:
-		_busy = false
+		http.queue_free()
 		return {
 			"ok": false,
 			"status": 0,
@@ -60,8 +48,8 @@ func request(method: HTTPClient.Method, path: String, body: Dictionary = {}) -> 
 			{"kind": "internal", "message": "request setup failed: %s" % error_string(start_err)}
 		}
 
-	var result: Array = await _http.request_completed
-	_busy = false
+	var result: Array = await http.request_completed
+	http.queue_free()
 
 	var http_result: int = result[0]
 	var status: int = result[1]
