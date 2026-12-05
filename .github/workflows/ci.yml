@@ -37,7 +37,7 @@ jobs:
       # though this job has no `run: uv ...` step of its own.
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.13.12"
+          version: "0.13.13"
       - name: Verify formatting
         run: |
           unformatted="$(gofmt -l .)"
@@ -116,7 +116,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.13.12"
+          version: "0.13.13"
           enable-cache: true
           cache-dependency-glob: "python/uv.lock"
       - name: Install from lockfile (frozen)
@@ -141,7 +141,7 @@ jobs:
           go-version: "1.27.4"
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.13.12"
+          version: "0.13.13"
           enable-cache: true
           cache-dependency-glob: "python/uv.lock"
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
@@ -232,7 +232,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.13.12"
+          version: "0.13.13"
           enable-cache: false
       - name: gdformat --check
         run: uvx --from gdtoolkit==4.5.0 gdformat --check integrations/godot examples/godot-demo
