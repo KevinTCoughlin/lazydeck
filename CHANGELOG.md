@@ -11,6 +11,13 @@ the last release are collected in the open `chore(main): release …` pull
 request rather than an Unreleased section here. Earlier entries follow
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.4](https://github.com/KevinTCoughlin/lazydeck/compare/v0.5.3...v0.5.4) (2026-12-04)
+
+
+### Fixed
+
+* **godot:** let requests overlap, and hold the dock's buttons during Pair and Discover ([#146](https://github.com/KevinTCoughlin/lazydeck/issues/146)) ([3bf66ba](https://github.com/KevinTCoughlin/lazydeck/commit/3bf66ba192639bf800e6430727ed7fc7cbf9c2cc))
+
 ## [0.5.3](https://github.com/KevinTCoughlin/lazydeck/compare/v0.5.2...v0.5.3) (2026-12-03)
 
 
