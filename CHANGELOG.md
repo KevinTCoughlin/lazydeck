@@ -11,6 +11,13 @@ the last release are collected in the open `chore(main): release …` pull
 request rather than an Unreleased section here. Earlier entries follow
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.5](https://github.com/KevinTCoughlin/lazydeck/compare/v0.5.4...v0.5.5) (2026-12-06)
+
+
+### Fixed
+
+* night hunt — serve survives editor exit, devices.toml comments kept, safer webhooks ([#150](https://github.com/KevinTCoughlin/lazydeck/issues/150)) ([3b2e0b1](https://github.com/KevinTCoughlin/lazydeck/commit/3b2e0b1a9b477cd2df41518a2c9887a765f52456))
+
 ## [0.5.4](https://github.com/KevinTCoughlin/lazydeck/compare/v0.5.3...v0.5.4) (2026-12-04)
 
 
