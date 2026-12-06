@@ -12,6 +12,7 @@ Every subcommand prints a single JSON object to stdout:
     {"ok": true, "data": ...}
     {"ok": false, "error": "message"}
 """
+
 from __future__ import annotations
 
 import argparse
@@ -95,10 +96,23 @@ def classify_error(exc: BaseException) -> str:
         return "auth-failed"
     if isinstance(exc, (socket.timeout, TimeoutError)):
         return "unreachable"
+    # Local filesystem errors are OSError subclasses too, so they must be
+    # caught before the network OSError check below: a missing local rsync
+    # binary or an unwritable --directory is not the device being offline.
+    if isinstance(
+        exc,
+        (
+            ValueError,
+            FileNotFoundError,
+            PermissionError,
+            NotADirectoryError,
+            IsADirectoryError,
+            FileExistsError,
+        ),
+    ):
+        return "invalid-input"
     if isinstance(exc, (socket.gaierror, ConnectionRefusedError, OSError)):
         return "unreachable"
-    if isinstance(exc, (ValueError, FileNotFoundError)):
-        return "invalid-input"
     return "script-error"
 
 
