@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -501,5 +502,80 @@ func TestSaveOverwriteReplacesContent(t *testing.T) {
 	}
 	if len(reloaded.Devices) != 1 || reloaded.Devices[0].Name != "only" {
 		t.Fatalf("expected content fully replaced, got %+v", reloaded.Devices)
+	}
+}
+
+// TestAddDeviceKeepsTheFileAsWritten guards the TUI wizard's add: it used
+// to re-encode devices.toml whole, dropping the starter file's docs, the
+// user's comments and commented-out [[device]] blocks, and writing zero
+// values (refresh_interval_seconds = 0, login = "") the user never set.
+func TestAddDeviceKeepsTheFileAsWritten(t *testing.T) {
+	clearRegistryEnv(t)
+	path := filepath.Join(t.TempDir(), "devices.toml")
+	original := "# my lab\n# [[device]]\n# name = \"office\"\n\n[[device]]\nname = \"a\"\nmachine = \"1.2.3.4\"\n"
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := AddDevice(path, cfg, Device{Name: `b "quoted"`, Machine: "5.6.7.8", Login: "deck"}); err != nil {
+		t.Fatalf("AddDevice: %v", err)
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(data), original) {
+		t.Fatalf("existing contents changed:\n%s", data)
+	}
+	if strings.Contains(string(data), "refresh_interval_seconds") {
+		t.Fatalf("unset settings were written:\n%s", data)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode = %v, want 0600 kept", info.Mode().Perm())
+	}
+
+	reloaded, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Device{{Name: "a", Machine: "1.2.3.4"}, {Name: `b "quoted"`, Machine: "5.6.7.8", Login: "deck"}}
+	if len(reloaded.Devices) != 2 || reloaded.Devices[0] != want[0] || reloaded.Devices[1] != want[1] {
+		t.Fatalf("devices after reload = %+v, want %+v", reloaded.Devices, want)
+	}
+}
+
+// A file that stopped parsing after it was loaded is left alone rather than
+// appended to or replaced.
+func TestAddDeviceRefusesAFileThatNoLongerParses(t *testing.T) {
+	clearRegistryEnv(t)
+	path := filepath.Join(t.TempDir(), "devices.toml")
+	if err := os.WriteFile(path, []byte("[[device]]\nname = \"a\"\nmachine = \"1\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken := "[[device]]\nname = \"a\nmachine = \"1\"\n"
+	if err := os.WriteFile(path, []byte(broken), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := AddDevice(path, cfg, Device{Name: "b", Machine: "2"}); err == nil {
+		t.Fatal("AddDevice wrote to a file that no longer parses")
+	}
+	data, _ := os.ReadFile(path)
+	if string(data) != broken {
+		t.Fatalf("file changed:\n%s", data)
+	}
+	if len(cfg.Devices) != 1 {
+		t.Fatalf("in-memory devices changed: %+v", cfg.Devices)
 	}
 }
