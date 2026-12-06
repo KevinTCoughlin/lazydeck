@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Event is the information a webhook notification is built from. It mirrors
@@ -101,9 +102,9 @@ func (w *Webhook) payload(ev Event) any {
 	text := formatText(ev)
 	switch {
 	case isDiscordWebhook(w.URL):
-		return discordPayload{Content: text}
+		return discordPayload{Content: truncateRunes(text, discordMaxContent), AllowedMentions: noMentions}
 	case isSlackWebhook(w.URL):
-		return slackPayload{Text: text}
+		return slackPayload{Text: slackEscape(text)}
 	default:
 		return ev
 	}
@@ -134,8 +135,38 @@ func isSlackWebhook(rawURL string) bool {
 
 // discordPayload is the minimal shape a Discord incoming webhook accepts:
 // https://discord.com/developers/docs/resources/webhook#execute-webhook.
+//
+// The message can carry error text from the device or rsync, so it must not
+// be able to ping anyone: allowed_mentions with an empty parse list makes
+// Discord render "@everyone", "@here" and <@id> as plain text. Content over
+// 2000 characters is rejected outright, which would lose the notification.
 type discordPayload struct {
-	Content string `json:"content"`
+	Content         string          `json:"content"`
+	AllowedMentions allowedMentions `json:"allowed_mentions"`
+}
+
+type allowedMentions struct {
+	Parse []string `json:"parse"`
+}
+
+var noMentions = allowedMentions{Parse: []string{}}
+
+const discordMaxContent = 2000
+
+// truncateRunes cuts s to at most limit runes, ending in "…" when cut.
+func truncateRunes(s string, limit int) string {
+	if utf8.RuneCountInString(s) <= limit {
+		return s
+	}
+	r := []rune(s)
+	return string(r[:limit-1]) + "…"
+}
+
+// slackEscape escapes the three characters Slack treats as markup, so text
+// such as "<!channel>" in an error message can't ping a channel or forge a
+// link: https://api.slack.com/reference/surfaces/formatting#escaping.
+func slackEscape(s string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
 }
 
 // slackPayload is the minimal shape a Slack incoming webhook accepts.
