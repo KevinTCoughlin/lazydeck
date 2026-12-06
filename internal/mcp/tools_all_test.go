@@ -288,16 +288,21 @@ func TestWaitAndResultPollsUntilTerminal(t *testing.T) {
 }
 
 // TestWaitAndResultTimeoutReportsRunningJob: hitting the tool's own timeout
-// between polls is "still running", not a tool error.
+// between polls is "still running", not a tool error. The poll interval is
+// far longer than the timeout so the deadline always lands after the first
+// GET returns, even on a slow CI runner.
 func TestWaitAndResultTimeoutReportsRunningJob(t *testing.T) {
-	cli, _ := jobSequenceServer(t, "running")
-	res, _, err := waitAndResultEvery(t.Context(), cli, mcpapi.Job{ID: "job-7", Status: "queued"}, 50*time.Millisecond, 10*time.Millisecond)
+	cli, calls := jobSequenceServer(t, "running")
+	res, _, err := waitAndResultEvery(t.Context(), cli, mcpapi.Job{ID: "job-7", Status: "queued"}, 2*time.Second, time.Minute)
 	if err != nil {
 		t.Fatalf("waitAndResult: %v", err)
 	}
 	job := resultJob(t, res)
 	if job.ID != "job-7" || job.Status != "running" {
 		t.Errorf("job = %+v, want job-7 running", job)
+	}
+	if *calls != 1 {
+		t.Errorf("polled %d times, want 1", *calls)
 	}
 }
 
