@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -74,5 +76,83 @@ func TestCheckForUpdateHTTPError(t *testing.T) {
 
 	if _, err := checkForUpdate(context.Background(), srv.Client(), srv.URL, "0.2.0"); err == nil || !strings.Contains(err.Error(), "403") {
 		t.Fatalf("expected a 403 error, got %v", err)
+	}
+}
+
+// roundTripFunc stubs http.DefaultClient's transport so runVersionCheck can
+// be tested end to end without reaching api.github.com.
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func stubDefaultClient(t *testing.T, fn roundTripFunc) {
+	t.Helper()
+	old := http.DefaultClient
+	http.DefaultClient = &http.Client{Transport: fn}
+	t.Cleanup(func() { http.DefaultClient = old })
+}
+
+func TestRunVersionCheck(t *testing.T) {
+	oldV := version
+	t.Cleanup(func() { version = oldV })
+	version = "0.2.0"
+
+	cases := []struct {
+		name     string
+		status   int
+		body     string
+		wantErr  string
+		wantLine string
+	}{
+		{name: "update available", status: 200, body: `{"tag_name":"v0.3.0","html_url":"https://example.test/r"}`,
+			wantLine: "lazydeck v0.3.0 is available (you have 0.2.0): https://example.test/r"},
+		{name: "up to date", status: 200, body: `{"tag_name":"v0.2.0"}`, wantLine: "lazydeck 0.2.0 is up to date"},
+		{name: "rate limited", status: 403, body: `{}`, wantErr: "checking for updates: GET"},
+		{name: "no tag", status: 200, body: `{}`, wantErr: "latest release has no tag"},
+		{name: "bad json", status: 200, body: `not json`, wantErr: "decoding latest release"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stubDefaultClient(t, func(r *http.Request) (*http.Response, error) {
+				if r.URL.String() != latestReleaseURL {
+					t.Errorf("requested %s, want %s", r.URL, latestReleaseURL)
+				}
+				if got := r.Header.Get("User-Agent"); got != "lazydeck/0.2.0" {
+					t.Errorf("User-Agent = %q, want lazydeck/0.2.0", got)
+				}
+				return &http.Response{
+					StatusCode: tc.status,
+					Status:     http.StatusText(tc.status),
+					Body:       io.NopCloser(strings.NewReader(tc.body)),
+					Header:     make(http.Header),
+					Request:    r,
+				}, nil
+			})
+			var out strings.Builder
+			err := runVersionCheck(&out)
+			lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+			if !strings.HasPrefix(lines[0], "lazydeck 0.2.0 (commit ") {
+				t.Errorf("first line = %q, want the build line", lines[0])
+			}
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("runVersionCheck error = %v, want %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("runVersionCheck: %v", err)
+			}
+			if len(lines) != 2 || !strings.HasPrefix(lines[1], tc.wantLine) {
+				t.Errorf("output lines = %q, want second line %q", lines, tc.wantLine)
+			}
+		})
+	}
+}
+
+func TestRunVersionCheckTransportError(t *testing.T) {
+	stubDefaultClient(t, func(*http.Request) (*http.Response, error) { return nil, errors.New("offline") })
+	if err := runVersionCheck(io.Discard); err == nil || !strings.Contains(err.Error(), "offline") {
+		t.Fatalf("runVersionCheck offline = %v, want the transport error", err)
 	}
 }
