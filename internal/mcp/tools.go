@@ -277,12 +277,22 @@ func registerMutatingTools(s *mcp.Server, cli *mcpapi.Client) {
 // reported as a still-running job, not a tool error, since the operation
 // itself hasn't failed — the caller can keep polling with get_job.
 func waitAndResult(ctx context.Context, cli *mcpapi.Client, job mcpapi.Job, timeout time.Duration) (*mcp.CallToolResult, any, error) {
+	return waitAndResultEvery(ctx, cli, job, timeout, jobPollInterval)
+}
+
+// waitAndResultEvery is waitAndResult with an explicit poll interval.
+func waitAndResultEvery(ctx context.Context, cli *mcpapi.Client, job mcpapi.Job, timeout, pollInterval time.Duration) (*mcp.CallToolResult, any, error) {
 	waitCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	final, err := cli.WaitForJob(waitCtx, job.ID, jobPollInterval)
+	final, err := cli.WaitForJob(waitCtx, job.ID, pollInterval)
 	if err != nil && !errors.Is(err, context.DeadlineExceeded) {
 		return toolAPIError(err)
+	}
+	if final.ID == "" {
+		// The deadline fired mid-poll, before any snapshot came back:
+		// report the job as accepted so the caller still has its id.
+		final = job
 	}
 	return toolJSONResult(map[string]any{"job": final})
 }

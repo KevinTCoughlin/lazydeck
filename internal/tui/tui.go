@@ -833,18 +833,18 @@ func (m Model) selectedDeviceIndex() int {
 // order, case-insensitively (a lightweight fzf-style subsequence match). An
 // empty query always matches.
 func fuzzyMatch(query, target string) bool {
-	query = strings.ToLower(query)
+	q := []rune(strings.ToLower(query))
 	target = strings.ToLower(target)
 	qi := 0
 	for _, r := range target {
-		if qi == len(query) {
+		if qi == len(q) {
 			break
 		}
-		if r == rune(query[qi]) {
+		if r == q[qi] {
 			qi++
 		}
 	}
-	return qi == len(query)
+	return qi == len(q)
 }
 
 // targetIndices returns visible multi-selected device indices, or just the
@@ -1145,6 +1145,10 @@ func (m Model) updateWizard(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.cfg.Devices = append(m.cfg.Devices, dev)
 		}
 		m.devices = append(m.devices, deviceState{dev: dev, statusMsg: "unknown (press s to refresh)"})
+		// m.cursor indexes the filtered list: clear the filter so the
+		// new device is visible and the cursor lands on it.
+		m.filterQuery = ""
+		m.filterInput.SetValue("")
 		m.cursor = len(m.devices) - 1
 		m.mode = modeNormal
 		m.log = append(m.log, fmt.Sprintf("added %q (%s) — registering ...", dev.Name, dev.Machine))
@@ -1458,9 +1462,11 @@ func (m Model) wizardView() string {
 	return b.String()
 }
 
+// truncate cuts s to n runes plus an ellipsis, never splitting a rune.
 func truncate(s string, n int) string {
-	if len(s) <= n {
+	r := []rune(s)
+	if len(r) <= n {
 		return s
 	}
-	return s[:n] + "…"
+	return string(r[:n]) + "…"
 }

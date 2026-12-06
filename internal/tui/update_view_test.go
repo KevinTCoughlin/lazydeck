@@ -1,0 +1,553 @@
+package tui
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/kevintcoughlin/lazydeck/internal/client"
+	"github.com/kevintcoughlin/lazydeck/internal/config"
+)
+
+func update(t *testing.T, m Model, msg tea.Msg) (Model, tea.Cmd) {
+	t.Helper()
+	updated, cmd := m.Update(msg)
+	return updated.(Model), cmd
+}
+
+func lastLog(m Model) string {
+	if len(m.log) == 0 {
+		return ""
+	}
+	return m.log[len(m.log)-1]
+}
+
+// TestResultMessagesLogOutcome checks the activity-log line each async
+// completion produces and that it frees the device.
+func TestResultMessagesLogOutcome(t *testing.T) {
+	cases := []struct {
+		name string
+		msg  func(opID uint64) tea.Msg
+		want []string
+	}{
+		{"custom ok, no output", func(id uint64) tea.Msg { return customCmdDoneMsg{opID: id, name: "uptime"} },
+			[]string{"dev: uptime OK"}},
+		{"custom ok, output", func(id uint64) tea.Msg {
+			return customCmdDoneMsg{opID: id, name: "uptime", output: "  up 3 days\n"}
+		}, []string{"dev: uptime: up 3 days"}},
+		{"custom failed, output", func(id uint64) tea.Msg {
+			return customCmdDoneMsg{opID: id, name: "uptime", output: "denied", err: errFake{}}
+		}, []string{"dev: uptime FAILED: boom: denied"}},
+		{"custom failed, no output", func(id uint64) tea.Msg {
+			return customCmdDoneMsg{opID: id, name: "uptime", err: errFake{}}
+		}, []string{"dev: uptime FAILED: boom"}},
+		{"action failed", func(id uint64) tea.Msg { return actionDoneMsg{opID: id, action: "deploy g", err: errFake{}} },
+			[]string{"dev: deploy g FAILED: boom"}},
+		{"shell exited with error", func(id uint64) tea.Msg { return shellExitedMsg{opID: id, err: errFake{}} },
+			[]string{"dev: shell exited: boom"}},
+		{"shell closed", func(id uint64) tea.Msg { return shellExitedMsg{opID: id} },
+			[]string{"dev: shell closed"}},
+		{"list-games failed", func(id uint64) tea.Msg { return listGamesResultMsg{opID: id, err: errFake{}} },
+			[]string{"dev: list-games FAILED: boom"}},
+		{"no games", func(id uint64) tea.Msg { return listGamesResultMsg{opID: id, games: []any{}} },
+			[]string{"dev: no games deployed"}},
+		{"conn info failed", func(id uint64) tea.Msg { return connInfoMsg{opID: id, err: errFake{}} },
+			[]string{"dev: could not resolve ssh connection: boom"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newTestModel(t, 1)
+			id, ok := m.beginOp(0)
+			if !ok {
+				t.Fatal("beginOp failed")
+			}
+			m, _ = update(t, m, tc.msg(id))
+			if !slices.Equal(m.log, tc.want) {
+				t.Errorf("log = %q, want %q", m.log, tc.want)
+			}
+			if m.devices[0].busy {
+				t.Error("device still busy after its operation finished")
+			}
+		})
+	}
+}
+
+func TestCustomCommandOutputTruncatedInLog(t *testing.T) {
+	m := newTestModel(t, 1)
+	id, _ := m.beginOp(0)
+	m, _ = update(t, m, customCmdDoneMsg{opID: id, name: "dump", output: strings.Repeat("x", 500)})
+	if want := "dev: dump: " + strings.Repeat("x", 200) + "…"; lastLog(m) != want {
+		t.Errorf("log line has %d bytes, want the output cut to 200 plus an ellipsis", len(lastLog(m)))
+	}
+}
+
+// TestStaleResultMessagesAreIgnored: a completion for a superseded op or an
+// out-of-range device must neither log nor change state.
+func TestStaleResultMessagesAreIgnored(t *testing.T) {
+	msgs := []tea.Msg{
+		customCmdDoneMsg{opID: 99, name: "x"},
+		shellExitedMsg{opID: 99},
+		listGamesResultMsg{opID: 99},
+		connInfoMsg{opID: 99, err: errFake{}},
+		connInfoMsg{index: 5, opID: 1},
+		connInfoMsg{index: -1, opID: 1},
+		actionDoneMsg{index: 3, opID: 1},
+		statusResultMsg{index: -1, opID: 1},
+	}
+	for _, msg := range msgs {
+		m := newTestModel(t, 1)
+		id, _ := m.beginOp(0)
+		m, cmd := update(t, m, msg)
+		if cmd != nil || len(m.log) != 0 || !m.devices[0].busy || m.devices[0].opID != id {
+			t.Errorf("%T%+v changed state: cmd=%v log=%q device=%+v", msg, msg, cmd != nil, m.log, m.devices[0])
+		}
+	}
+}
+
+func TestDiscoverResultOutsideWizard(t *testing.T) {
+	cases := []struct {
+		name string
+		msg  discoverResultMsg
+		want []string
+	}{
+		{"error", discoverResultMsg{err: errFake{}}, []string{"discover FAILED: boom"}},
+		{"none", discoverResultMsg{}, []string{"discover: no devkits announced themselves on the LAN"}},
+		{"found", discoverResultMsg{found: []client.DiscoveredDevice{
+			{Name: "oled", Address: "192.0.2.11", Port: 32000},
+			{Name: "lcd", Address: "192.0.2.12", Port: 32000},
+		}}, []string{
+			`discover: found "oled" at 192.0.2.11:32000 — add it to devices.toml`,
+			`discover: found "lcd" at 192.0.2.12:32000 — add it to devices.toml`,
+		}},
+	}
+	for _, tc := range cases {
+		m, _ := update(t, newTestModel(t, 0), tc.msg)
+		if !slices.Equal(m.log, tc.want) {
+			t.Errorf("%s: log = %q, want %q", tc.name, m.log, tc.want)
+		}
+	}
+}
+
+func TestInitAndRefreshTriggers(t *testing.T) {
+	cli := newTestModel(t, 0).cli
+	empty := New(cli, &config.Config{})
+	if empty.Init() == nil {
+		t.Error("Init should always start the spinner")
+	}
+	m := New(cli, &config.Config{RefreshIntervalSeconds: 30, Devices: []config.Device{{Name: "a", Machine: "1.2.3.4"}}})
+	if m.refreshInterval != 30*time.Second {
+		t.Errorf("refreshInterval = %v, want 30s", m.refreshInterval)
+	}
+	batch, ok := m.Init()().(tea.BatchMsg)
+	if !ok || len(batch) != 3 {
+		t.Fatalf("Init with devices + interval = %T (len %d), want a batch of spinner, initial refresh and auto-refresh", batch, len(batch))
+	}
+
+	// The initial refresh starts one op per device, but not on an empty
+	// fleet or while a device is busy.
+	if _, cmd := update(t, empty, initialRefreshMsg{}); cmd != nil {
+		t.Error("initial refresh on an empty fleet should do nothing")
+	}
+	busy := newTestModel(t, 2)
+	busy.devices[1].busy = true
+	if got, cmd := update(t, busy, initialRefreshMsg{}); cmd != nil || got.devices[0].busy {
+		t.Error("initial refresh should wait while any device is busy")
+	}
+	got, cmd := update(t, newTestModel(t, 2), initialRefreshMsg{})
+	if cmd == nil || !got.devices[0].busy || !got.devices[1].busy {
+		t.Error("initial refresh should mark every device busy")
+	}
+	got.gate.cancel()
+}
+
+func TestWindowSizeAndSpinnerTick(t *testing.T) {
+	m := newTestModel(t, 1)
+	m, cmd := update(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	if m.width != 80 || m.height != 24 || cmd != nil {
+		t.Errorf("size = %dx%d, want 80x24", m.width, m.height)
+	}
+	if _, cmd := update(t, m, m.spinner.Tick()); cmd == nil {
+		t.Error("a spinner tick should schedule the next tick")
+	}
+	if _, cmd := update(t, m, struct{}{}); cmd != nil {
+		t.Error("an unknown message should be ignored")
+	}
+}
+
+// TestFilterInputKeys covers the '/' editor: typing narrows live, arrows
+// move inside the narrowed list, enter keeps the filter, esc (while editing
+// or after) clears it.
+func TestFilterInputKeys(t *testing.T) {
+	m := newTestModelNamed(t, "alpha", "beta", "alfalfa")
+	m = sendKey(m, "/")
+	if !m.filterEditing || !strings.Contains(m.headerView(), "/") {
+		t.Fatal("'/' should open the filter editor")
+	}
+	m = sendKey(m, "a")
+	m = sendKey(m, "l")
+	if got := m.visibleIndices(); !slices.Equal(got, []int{0, 2}) {
+		t.Fatalf("visible after 'al' = %v, want [0 2]", got)
+	}
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyDown})
+	if m.cursor != 1 {
+		t.Errorf("cursor = %d, want clamped at 1", m.cursor)
+	}
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyUp})
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyUp})
+	if m.cursor != 0 {
+		t.Errorf("cursor = %d, want clamped at 0", m.cursor)
+	}
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	if m.filterEditing || m.filterQuery != "al" {
+		t.Fatalf("enter should keep the filter: editing=%v query=%q", m.filterEditing, m.filterQuery)
+	}
+	if !strings.Contains(m.headerView(), "/al") || !strings.Contains(m.headerView(), "esc to clear") {
+		t.Errorf("header should show the applied filter, got %q", m.headerView())
+	}
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyEsc})
+	if m.filterQuery != "" || len(m.visibleIndices()) != 3 {
+		t.Errorf("esc in normal mode should clear the filter, query %q", m.filterQuery)
+	}
+
+	m = sendKey(m, "/")
+	m = sendKey(m, "z")
+	if !strings.Contains(m.View(), `No matches for "z"`) {
+		t.Errorf("view should say nothing matches:\n%s", m.View())
+	}
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyEsc})
+	if m.filterEditing || m.filterQuery != "" || m.cursor != 0 {
+		t.Errorf("esc while editing should clear: editing=%v query=%q", m.filterEditing, m.filterQuery)
+	}
+}
+
+func TestWizardNavigationAndViews(t *testing.T) {
+	m := newTestModel(t, 0)
+	m = sendKey(m, "a")
+	if !strings.Contains(m.View(), "discovering devkits on the LAN") {
+		t.Errorf("loading wizard view:\n%s", m.View())
+	}
+	m, cmd := update(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd != nil || m.mode != modeWizard {
+		t.Error("enter while discovering should do nothing")
+	}
+
+	failed, _ := update(t, m, discoverResultMsg{forWizard: true, err: errFake{}})
+	if !strings.Contains(failed.View(), "discover failed: boom") {
+		t.Errorf("failed wizard view:\n%s", failed.View())
+	}
+	none, _ := update(t, m, discoverResultMsg{forWizard: true})
+	if !strings.Contains(none.View(), "No devkits announced themselves") {
+		t.Errorf("empty wizard view:\n%s", none.View())
+	}
+	if _, cmd := update(t, none, tea.KeyMsg{Type: tea.KeyEnter}); cmd != nil {
+		t.Error("enter with nothing discovered should do nothing")
+	}
+
+	m, _ = update(t, m, discoverResultMsg{forWizard: true, found: []client.DiscoveredDevice{
+		{Name: "one", Address: "192.0.2.1", Port: 32000},
+		{Name: "two", Address: "192.0.2.2", Port: 32000},
+	}})
+	if v := m.View(); !strings.Contains(v, "> one") || !strings.Contains(v, "192.0.2.2:32000") {
+		t.Errorf("wizard list view:\n%s", v)
+	}
+	for _, step := range []struct {
+		key  string
+		want int
+	}{{"j", 1}, {"down", 1}, {"k", 0}, {"up", 0}} {
+		var msg tea.KeyMsg
+		switch step.key {
+		case "down":
+			msg = tea.KeyMsg{Type: tea.KeyDown}
+		case "up":
+			msg = tea.KeyMsg{Type: tea.KeyUp}
+		default:
+			msg = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(step.key)}
+		}
+		m, _ = update(t, m, msg)
+		if m.wizard.cursor != step.want {
+			t.Errorf("after %q wizard cursor = %d, want %d", step.key, m.wizard.cursor, step.want)
+		}
+	}
+	if !strings.Contains(m.View(), "> one") {
+		t.Error("cursor marker should follow the wizard cursor")
+	}
+	for _, key := range []string{"esc", "q"} {
+		msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)}
+		if key == "esc" {
+			msg = tea.KeyMsg{Type: tea.KeyEsc}
+		}
+		if got, _ := update(t, m, msg); got.mode != modeNormal {
+			t.Errorf("%q should close the wizard", key)
+		}
+	}
+	if got, _ := update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("z")}); got.mode != modeWizard {
+		t.Error("other keys should leave the wizard open")
+	}
+}
+
+// TestWizardPersistsToDevicesToml: with a config path, the picked devkit is
+// written to devices.toml before it is registered.
+func TestWizardPersistsToDevicesToml(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "devices.toml")
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatalf("config.Load: %v", err)
+	}
+	m := NewWithPath(newTestModel(t, 0).cli, cfg, path)
+	m = sendKey(m, "a")
+	m, _ = update(t, m, discoverResultMsg{forWizard: true, found: []client.DiscoveredDevice{{Name: "oled", Address: "192.0.2.11"}}})
+	m, cmd := update(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("picking a devkit should register it")
+	}
+	m.gate.cancel()
+	reloaded, err := config.Load(path)
+	if err != nil {
+		t.Fatalf("reloading devices.toml: %v", err)
+	}
+	if len(reloaded.Devices) != 1 || reloaded.Devices[0].Name != "oled" || reloaded.Devices[0].Machine != "192.0.2.11" {
+		t.Errorf("devices.toml devices = %+v, want oled at 192.0.2.11", reloaded.Devices)
+	}
+	if !strings.Contains(lastLog(m), `added "oled" (192.0.2.11)`) {
+		t.Errorf("log = %q", m.log)
+	}
+}
+
+func TestWizardSaveFailureIsLogged(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "devices.toml")
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatalf("config.Load: %v", err)
+	}
+	// A directory where the file should be makes the save fail.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m := NewWithPath(newTestModel(t, 0).cli, cfg, path)
+	m = sendKey(m, "a")
+	m, _ = update(t, m, discoverResultMsg{forWizard: true, found: []client.DiscoveredDevice{{Name: "oled", Address: "192.0.2.11"}}})
+	m, cmd := update(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd != nil || len(m.devices) != 0 || m.mode != modeNormal {
+		t.Errorf("a failed save must not add or register the device (cmd=%v devices=%d)", cmd != nil, len(m.devices))
+	}
+	if !strings.Contains(lastLog(m), `add device "oled" FAILED`) {
+		t.Errorf("log = %q", m.log)
+	}
+}
+
+// TestWizardAddSelectsNewDeviceUnderFilter: after adding a devkit, the
+// cursor must land on it. m.cursor is a position in the filtered list, so
+// with a filter active that hides the new device the detail panel (and the
+// next key press) would act on some other device.
+func TestWizardAddSelectsNewDeviceUnderFilter(t *testing.T) {
+	m := newTestModelNamed(t, "alpha", "beta")
+	m = sendKey(m, "/")
+	m = sendKey(m, "a")
+	m = sendKey(m, "l")
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	m = sendKey(m, "a")
+	m, _ = update(t, m, discoverResultMsg{forWizard: true, found: []client.DiscoveredDevice{{Name: "zeta", Address: "192.0.2.9"}}})
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	m.gate.cancel()
+
+	if got := m.selectedDeviceIndex(); got < 0 || m.devices[got].dev.Name != "zeta" {
+		name := "<none>"
+		if got >= 0 {
+			name = m.devices[got].dev.Name
+		}
+		t.Errorf("selected device after adding zeta = %s, want zeta", name)
+	}
+}
+
+func TestFooterVariants(t *testing.T) {
+	m := newTestModel(t, 1)
+	if f := m.footerView(); !strings.Contains(f, "space multi-select") {
+		t.Errorf("wide footer = %q", f)
+	}
+	m.width = 80
+	if f := m.footerView(); strings.Contains(f, "multi-select") || !strings.Contains(f, "q quit") {
+		t.Errorf("narrow footer = %q, want the short form", f)
+	}
+	m = sendKey(m, "d")
+	if f := m.footerView(); !strings.Contains(f, "gameid to deploy as:") || !strings.Contains(f, "enter confirm · esc cancel") {
+		t.Errorf("prompt footer = %q", f)
+	}
+	m = typeAndEnter(t, sendKey(newTestModel(t, 1), "x"), "Game_1")
+	if f := m.footerView(); !strings.Contains(f, "Delete Game_1 from 1 device(s)? This cannot be undone.") {
+		t.Errorf("delete confirm footer = %q", f)
+	}
+}
+
+func TestDetailPanelShowsErrorAndBatch(t *testing.T) {
+	m := newTestModelNamed(t, "a", "b")
+	m.devices[0].dev.Login = "deck"
+	m.devices[0].statusMsg = "offline / unpaired"
+	m.devices[0].lastErr = &client.CLIError{Kind: "auth-failed", Message: "key rejected"}
+	m.selected[0] = true
+	m.selected[1] = true
+	p := m.detailPanel(60, 20)
+	for _, want := range []string{"deck", "offline / unpaired", "key rejected", "2 device(s) selected for batch actions"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("detail panel missing %q:\n%s", want, p)
+		}
+	}
+	if p := m.devicePanel(60, 20); !strings.Contains(p, "*") || !strings.Contains(p, "[!]") {
+		t.Errorf("device panel should mark selection and error:\n%s", p)
+	}
+	m.devices[1].busy = true
+	m.cursor = 1
+	if p := m.detailPanel(60, 20); !strings.Contains(p, "auto") {
+		t.Errorf("a device without a login should show auto:\n%s", p)
+	}
+	if p := m.devicePanel(60, 20); !strings.Contains(p, "[~]") {
+		t.Errorf("busy device should show [~]:\n%s", p)
+	}
+}
+
+func TestRenderStateStyles(t *testing.T) {
+	m := newTestModel(t, 0)
+	cases := []struct {
+		name  string
+		state deviceState
+		want  string
+	}{
+		{"unknown", deviceState{statusMsg: "unknown (press s to refresh)"}, "dim"},
+		{"online", deviceState{statusMsg: "online"}, "ok"},
+		{"auth", deviceState{statusMsg: "x", lastErr: &client.CLIError{Kind: "auth-failed"}}, "warn"},
+		{"invalid", deviceState{statusMsg: "x", lastErr: &client.CLIError{Kind: "invalid-input"}}, "warn"},
+		{"unreachable", deviceState{statusMsg: "x", lastErr: &client.CLIError{Kind: "unreachable"}}, "err"},
+		{"plain error", deviceState{statusMsg: "x", lastErr: errors.New("boom")}, "err"},
+	}
+	styles := map[string]string{
+		"dim": dimStyle.Render("s"), "ok": okStyle.Render("s"), "warn": warnStyle.Render("s"), "err": errStyle.Render("s"),
+	}
+	for _, tc := range cases {
+		text, style := m.renderState(tc.state)
+		if text != tc.state.statusMsg {
+			t.Errorf("%s: text = %q, want %q", tc.name, text, tc.state.statusMsg)
+		}
+		if style.Render("s") != styles[tc.want] {
+			t.Errorf("%s: wrong style, want %s", tc.name, tc.want)
+		}
+	}
+}
+
+func TestErrorKind(t *testing.T) {
+	cases := []struct {
+		err  error
+		want string
+	}{
+		{nil, ""},
+		{errors.New("plain"), ""},
+		{&client.CLIError{Kind: "unreachable"}, "unreachable"},
+		{errors.Join(errors.New("ctx"), &client.CLIError{Kind: "auth-failed"}), "auth-failed"},
+	}
+	for _, tc := range cases {
+		if got := (deviceState{lastErr: tc.err}).errorKind(); got != tc.want {
+			t.Errorf("errorKind(%v) = %q, want %q", tc.err, got, tc.want)
+		}
+	}
+}
+
+func TestRenderPanelTruncatesContent(t *testing.T) {
+	content := strings.Join([]string{"l1", "l2", "l3", "l4", "l5"}, "\n")
+	p := renderPanel("T", content, 20, 6) // room for 3 content lines
+	if !strings.Contains(p, "l2") || strings.Contains(p, "l3") || strings.Contains(p, "l5") || !strings.Contains(p, "…") {
+		t.Errorf("panel should keep 2 lines plus an ellipsis:\n%s", p)
+	}
+	if p := renderPanel("T", "", 20, 4); !strings.Contains(p, "T") {
+		t.Errorf("empty panel should still show its title:\n%s", p)
+	}
+}
+
+func TestLogPanelShowsNewestEntries(t *testing.T) {
+	m := newTestModel(t, 0)
+	if !strings.Contains(m.logPanel(60, 10), "No activity yet.") {
+		t.Error("empty log panel placeholder missing")
+	}
+	for i := range 20 {
+		m.log = append(m.log, "entry-"+string(rune('a'+i)))
+	}
+	p := m.logPanel(60, 8)
+	if !strings.Contains(p, "entry-t") || strings.Contains(p, "entry-a") {
+		t.Errorf("log panel should show the newest entries:\n%s", p)
+	}
+}
+
+func TestHelpListsCustomCommands(t *testing.T) {
+	cli := newTestModel(t, 0).cli
+	m := NewWithUserConfig(cli, &config.Config{}, "", &config.UserConfig{CustomCommands: []config.CustomCommand{
+		{Key: "u", Name: "uptime", Command: "uptime"},
+		{Key: "u", Name: "duplicate", Command: "true"},
+		{Key: "", Name: "no key", Command: "true"},
+	}})
+	m = sendKey(m, "?")
+	v := m.View()
+	if !strings.Contains(v, "custom: uptime") {
+		t.Errorf("help should list custom commands:\n%s", v)
+	}
+	if strings.Contains(v, "duplicate") || strings.Contains(v, "no key") {
+		t.Errorf("duplicate and keyless commands should be dropped:\n%s", v)
+	}
+}
+
+func TestTruncate(t *testing.T) {
+	cases := []struct {
+		s    string
+		n    int
+		want string
+	}{
+		{"short", 10, "short"},
+		{"exact", 5, "exact"},
+		{"toolong", 4, "tool…"},
+		{"", 0, ""},
+	}
+	for _, tc := range cases {
+		if got := truncate(tc.s, tc.n); got != tc.want {
+			t.Errorf("truncate(%q, %d) = %q, want %q", tc.s, tc.n, got, tc.want)
+		}
+	}
+}
+
+// TestTruncateKeepsUTF8Valid: device names and error messages can be
+// non-ASCII; cutting one mid-rune renders a replacement character.
+func TestTruncateKeepsUTF8Valid(t *testing.T) {
+	got := truncate("Kévin's Deck", 2)
+	if !utf8.ValidString(got) {
+		t.Fatalf("truncate split a rune: %q", got)
+	}
+	if got != "Ké…" {
+		t.Errorf("truncate(%q, 2) = %q, want %q", "Kévin's Deck", got, "Ké…")
+	}
+}
+
+// TestFuzzyMatchNonASCII: the '/' filter must match non-ASCII queries
+// against non-ASCII names.
+func TestFuzzyMatchNonASCII(t *testing.T) {
+	cases := []struct {
+		query, target string
+		want          bool
+	}{
+		{"é", "Kévin's Deck", true},
+		{"kév", "Kévin's Deck", true},
+		{"デ", "デッキ", true},
+		{"ü", "Deck", false},
+	}
+	for _, tc := range cases {
+		if got := fuzzyMatch(tc.query, tc.target); got != tc.want {
+			t.Errorf("fuzzyMatch(%q, %q) = %v, want %v", tc.query, tc.target, got, tc.want)
+		}
+	}
+}
