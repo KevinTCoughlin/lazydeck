@@ -162,10 +162,10 @@ namespace LazyDeck.Editor.Api
         }
 
         public Awaitable<ApiResult> PairDeviceAsync(string deviceId) =>
-            RequestAsync("POST", $"/v1/devices/{UnityWebRequest.EscapeURL(deviceId)}/pair");
+            RequestAsync("POST", $"/v1/devices/{Uri.EscapeDataString(deviceId)}/pair");
 
         public Awaitable<ApiResult> GetDeviceStatusAsync(string deviceId) =>
-            RequestAsync("GET", $"/v1/devices/{UnityWebRequest.EscapeURL(deviceId)}/status");
+            RequestAsync("GET", $"/v1/devices/{Uri.EscapeDataString(deviceId)}/status");
 
         /// <summary>
         /// Submits a deploy job for deviceId. directory must be an absolute
@@ -205,7 +205,7 @@ namespace LazyDeck.Editor.Api
                     );
             return RequestAsync(
                 "POST",
-                $"/v1/devices/{UnityWebRequest.EscapeURL(deviceId)}/deployments",
+                $"/v1/devices/{Uri.EscapeDataString(deviceId)}/deployments",
                 body
             );
         }
@@ -233,16 +233,16 @@ namespace LazyDeck.Editor.Api
                 );
             return RequestAsync(
                 "POST",
-                $"/v1/devices/{UnityWebRequest.EscapeURL(deviceId)}/logs/sync",
+                $"/v1/devices/{Uri.EscapeDataString(deviceId)}/logs/sync",
                 body
             );
         }
 
         public Awaitable<ApiResult> GetJobAsync(string jobId) =>
-            RequestAsync("GET", $"/v1/jobs/{UnityWebRequest.EscapeURL(jobId)}");
+            RequestAsync("GET", $"/v1/jobs/{Uri.EscapeDataString(jobId)}");
 
         public Awaitable<ApiResult> CancelJobAsync(string jobId) =>
-            RequestAsync("DELETE", $"/v1/jobs/{UnityWebRequest.EscapeURL(jobId)}");
+            RequestAsync("DELETE", $"/v1/jobs/{Uri.EscapeDataString(jobId)}");
 
         [Serializable]
         private sealed class DiscoverRequest

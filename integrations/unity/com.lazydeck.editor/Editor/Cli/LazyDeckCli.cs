@@ -192,6 +192,59 @@ namespace LazyDeck.Editor.Cli
             Log($"{label} job {jobId} queued.");
             string lastStatus = "";
             DateTime deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
+            try
+            {
+                WaitForJob(client, jobId, label, deadline, ref lastStatus);
+            }
+            catch (GaveUpOnJob)
+            {
+                // Unity is about to exit nonzero, but the server would keep
+                // running the job, rsyncing for minutes and holding the
+                // device, so a CI retry would get 409 device-busy.
+                CancelBestEffort(client, jobId);
+                throw new LazyDeckCliException(
+                    $"{label} job {jobId} did not finish within {timeoutSeconds}s and was cancelled "
+                        + "(raise -lazydeckTimeoutSeconds if it just needs longer)"
+                );
+            }
+            catch (LazyDeckCliException e) when (!(e is JobEnded))
+            {
+                // A poll failed. The job may still be running: cancel it too.
+                CancelBestEffort(client, jobId);
+                throw;
+            }
+        }
+
+        /// <summary>Thrown when the job reached a terminal status.</summary>
+        private sealed class JobEnded : LazyDeckCliException
+        {
+            public JobEnded(string message)
+                : base(message) { }
+        }
+
+        private sealed class GaveUpOnJob : Exception { }
+
+        private static void CancelBestEffort(LazyDeckCliClient client, string jobId)
+        {
+            try
+            {
+                client.CancelJob(jobId);
+                Log($"Cancelled job {jobId}.");
+            }
+            catch (Exception e)
+            {
+                Log($"Could not cancel job {jobId}: {e.Message}");
+            }
+        }
+
+        private static void WaitForJob(
+            LazyDeckCliClient client,
+            string jobId,
+            string label,
+            DateTime deadline,
+            ref string lastStatus
+        )
+        {
             while (true)
             {
                 LazyDeckCliClient.JobEntry job = client.GetJob(jobId);
@@ -213,15 +266,12 @@ namespace LazyDeck.Editor.Cli
                     {
                         detail = job.last_message ?? "";
                     }
-                    throw new LazyDeckCliException($"{label} did not succeed ({job.status}): {detail}");
+                    throw new JobEnded($"{label} did not succeed ({job.status}): {detail}");
                 }
 
                 if (DateTime.UtcNow >= deadline)
                 {
-                    throw new LazyDeckCliException(
-                        $"{label} job {jobId} did not finish within {timeoutSeconds}s "
-                            + "(raise -lazydeckTimeoutSeconds if it just needs longer)"
-                    );
+                    throw new GaveUpOnJob();
                 }
                 Thread.Sleep(TimeSpan.FromSeconds(1));
             }

@@ -96,8 +96,8 @@ func loadLocal(path string) (*Config, error) {
 // write is atomic and durable: it encodes to a temporary file in the same
 // directory, fsyncs it, then renames it over path, so a crash or a
 // concurrent reader never observes a truncated or partially written config.
-// It is used by the TUI's device-discovery wizard to persist newly added
-// devices without requiring the user to hand-edit devices.toml.
+// Because it re-encodes the whole file, it drops comments: AddDevice only
+// uses it for a file that doesn't exist yet and appends to one that does.
 //
 // When cfg has a shared registry merged in, only the local devices are
 // written: lazydeck never copies shared entries into devices.toml, and never
@@ -201,7 +201,7 @@ func AddDevice(path string, cfg *Config, d Device) error {
 		Registry:               cfg.Registry,
 		RegistryMode:           cfg.RegistryMode,
 	}
-	if err := Save(path, staged); err != nil {
+	if err := persistNewDevice(path, staged, d); err != nil {
 		return err
 	}
 	if cfg.shared != nil {
@@ -211,6 +211,66 @@ func AddDevice(path string, cfg *Config, d Device) error {
 	}
 	cfg.Devices = staged.Devices
 	return nil
+}
+
+// persistNewDevice writes d to path. An existing file gets d appended as a
+// new [[device]] block, leaving every byte already there untouched: a full
+// re-encode would drop the starter file's documentation, the user's own
+// comments, and any commented-out [[device]] blocks they keep for other
+// machines. Only a file that doesn't exist yet is written whole, from staged.
+//
+// The appended result is decoded before it is written, and must parse to
+// exactly the devices already on disk plus d. If it doesn't (say the file
+// was hand-edited into invalid TOML since it was loaded), nothing is written.
+func persistNewDevice(path string, staged *Config, d Device) error {
+	existing, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return Save(path, staged)
+	}
+	if err != nil {
+		return fmt.Errorf("reading %s: %w", path, err)
+	}
+	var before Config
+	if _, err := toml.Decode(string(existing), &before); err != nil {
+		return fmt.Errorf("not adding %q: %s no longer parses: %w", d.Name, path, err)
+	}
+
+	d.Origin = ""
+	var block bytes.Buffer
+	if err := toml.NewEncoder(&block).Encode(struct {
+		Devices []Device `toml:"device"`
+	}{[]Device{d}}); err != nil {
+		return fmt.Errorf("encoding device %q: %w", d.Name, err)
+	}
+
+	out := append([]byte(nil), existing...)
+	if len(out) > 0 {
+		if !bytes.HasSuffix(out, []byte("\n")) {
+			out = append(out, '\n')
+		}
+		out = append(out, '\n')
+	}
+	out = append(out, block.Bytes()...)
+
+	var after Config
+	if _, err := toml.Decode(string(out), &after); err != nil {
+		return fmt.Errorf("not adding %q: appending to %s would not parse: %w", d.Name, path, err)
+	}
+	want := append(append([]Device(nil), before.Devices...), d)
+	if len(after.Devices) != len(want) {
+		return fmt.Errorf("not adding %q: appending to %s would not add exactly one device", d.Name, path)
+	}
+	for i := range want {
+		if after.Devices[i] != want[i] {
+			return fmt.Errorf("not adding %q: appending to %s would change device %d", d.Name, path, i)
+		}
+	}
+
+	perm := os.FileMode(0o644)
+	if info, err := os.Stat(path); err == nil {
+		perm = info.Mode().Perm()
+	}
+	return writeFileAtomic(path, out, perm)
 }
 
 // CustomCommand binds a key to an arbitrary shell command run against the

@@ -152,3 +152,27 @@ func TestFanoutReturnsFirstErrorButSendsToAll(t *testing.T) {
 type senderFunc func(ctx context.Context, ev Event) error
 
 func (f senderFunc) Send(ctx context.Context, ev Event) error { return f(ctx, ev) }
+
+// A job's message can carry error text from the device. On Discord it must
+// not be able to ping anyone, and a long one must not get the whole
+// notification rejected; on Slack, markup in it must be escaped.
+func TestWebhookPayloadsNeutraliseMessageText(t *testing.T) {
+	ev := Event{DeviceID: "deck-1", Operation: "deploy", Message: "@everyone <!channel> " + strings.Repeat("x", 3000)}
+
+	d := (&Webhook{URL: "https://discord.com/api/webhooks/1/a"}).payload(ev).(discordPayload)
+	body, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), `"allowed_mentions":{"parse":[]}`) {
+		t.Errorf("discord payload allows mentions: %s", body[:120])
+	}
+	if n := len([]rune(d.Content)); n > discordMaxContent {
+		t.Errorf("discord content is %d runes, limit %d", n, discordMaxContent)
+	}
+
+	s := (&Webhook{URL: "https://hooks.slack.com/services/T/B/X"}).payload(ev).(slackPayload)
+	if strings.Contains(s.Text, "<!channel>") || !strings.Contains(s.Text, "&lt;!channel&gt;") {
+		t.Errorf("slack text not escaped: %.80s", s.Text)
+	}
+}

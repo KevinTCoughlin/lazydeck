@@ -99,6 +99,15 @@ namespace LazyDeck.Editor.Cli
             return RequireJobId(response);
         }
 
+        /// <summary>
+        /// DELETE /v1/jobs/{id}. Used when the CLI gives up waiting, so the
+        /// job doesn't keep the device busy after Unity has exited.
+        /// </summary>
+        public void CancelJob(string jobId)
+        {
+            Request(HttpMethod.Delete, $"/v1/jobs/{Uri.EscapeDataString(jobId)}", null);
+        }
+
         public JobEntry GetJob(string jobId)
         {
             string response = Request(HttpMethod.Get, $"/v1/jobs/{Uri.EscapeDataString(jobId)}", null);

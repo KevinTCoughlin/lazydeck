@@ -284,6 +284,13 @@ func runServe(args []string) error {
 	}
 	opts := server.Options{Port: *port, Listen: *listen, APIKeysPath: keysPath, AuditLogPath: auditPath}
 
+	// An engine plugin auto-starts serve with stderr on a pipe it reads,
+	// and serve outlives the editor. Once the editor exits, Go's default
+	// SIGPIPE handling would kill serve on its next log line, leaving a
+	// stale connection file that stops the plugin starting it again.
+	// Ignored, a write to the closed pipe just fails.
+	signal.Ignore(syscall.SIGPIPE)
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 

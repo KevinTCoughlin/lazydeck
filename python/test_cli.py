@@ -252,3 +252,31 @@ class GameNameValidationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class ClassifyErrorTests(unittest.TestCase):
+    # FileNotFoundError and PermissionError subclass OSError, and used to be
+    # caught by the network OSError check first: a missing local rsync or an
+    # unwritable log directory was reported as the device being unreachable.
+    def test_local_file_errors_are_invalid_input(self):
+        for exc in (
+            FileNotFoundError(2, "rsync"),
+            PermissionError(13, "/root/x"),
+            NotADirectoryError(20, "x"),
+        ):
+            with self.subTest(exc=type(exc).__name__):
+                self.assertEqual(cli.classify_error(exc), "invalid-input")
+
+    def test_network_errors_are_unreachable(self):
+        import socket
+
+        for exc in (
+            ConnectionRefusedError(111, "refused"),
+            socket.gaierror(-2, "unknown"),
+            TimeoutError(),
+            OSError(113, "no route"),
+        ):
+            with self.subTest(exc=type(exc).__name__):
+                self.assertEqual(cli.classify_error(exc), "unreachable")
+
+    def test_value_error_is_invalid_input(self):
+        self.assertEqual(cli.classify_error(ValueError("bad")), "invalid-input")
