@@ -122,6 +122,14 @@ func isDiscordWebhook(rawURL string) bool {
 		return false
 	}
 	host := strings.ToLower(u.Hostname())
+	// Discord's Canary and PTB clients hand out webhook URLs on their own
+	// subdomains; those accept exactly the same payload.
+	for _, sub := range []string{"canary.", "ptb."} {
+		if rest, ok := strings.CutPrefix(host, sub); ok {
+			host = rest
+			break
+		}
+	}
 	return (host == "discord.com" || host == "discordapp.com") && strings.HasPrefix(u.Path, "/api/webhooks/")
 }
 
