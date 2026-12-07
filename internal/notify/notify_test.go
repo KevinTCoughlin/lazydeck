@@ -97,6 +97,12 @@ func TestPayloadDetection(t *testing.T) {
 	}{
 		{"https://discord.com/api/webhooks/1/token", "discord"},
 		{"https://discordapp.com/api/webhooks/1/token", "discord"},
+		// "Copy Webhook URL" in Discord's Canary and PTB clients yields
+		// these hosts; they take the same payload schema.
+		{"https://canary.discord.com/api/webhooks/1/token", "discord"},
+		{"https://ptb.discord.com/api/webhooks/1/token", "discord"},
+		{"https://canary.discordapp.com/api/webhooks/1/token", "discord"},
+		{"https://evil.discord.com.example.com/api/webhooks/1/token", "generic"},
 		{"https://hooks.slack.com/services/T/B/X", "slack"},
 		{"https://example.com/hook", "generic"},
 		// A non-Discord/Slack host whose path/query merely contains the
