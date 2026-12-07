@@ -74,6 +74,7 @@ jobs:
       - name: Cancel in-progress Dependabot CI
         id: cancel
         env:
+          GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
@@ -163,6 +164,7 @@ jobs:
         id: restore
         if: always() && steps.cancel.outcome == 'success' && (steps.hash.outputs.changed != 'true' || steps.push.outcome == 'failure')
         env:
+          GH_TOKEN: ${{ github.token }}
           IDS: ${{ steps.cancel.outputs.ids }}
           CHANGED: ${{ steps.hash.outputs.changed }}
         run: |
@@ -198,6 +200,7 @@ jobs:
         id: ci
         if: steps.hash.outputs.changed == 'true'
         env:
+          GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.event.pull_request.head.ref }}
           SHA: ${{ steps.push.outputs.sha }}
           PREVIOUS: ${{ github.event.pull_request.head.sha }}
