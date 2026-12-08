@@ -11,6 +11,20 @@ the last release are collected in the open `chore(main): release …` pull
 request rather than an Unreleased section here. Earlier entries follow
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.6](https://github.com/KevinTCoughlin/lazydeck/compare/v0.5.5...v0.5.6) (2026-12-08)
+
+
+### Fixed
+
+* **ci:** give the vendorHash updater's gh steps a token ([#155](https://github.com/KevinTCoughlin/lazydeck/issues/155)) [skip ci] ([87304e9](https://github.com/KevinTCoughlin/lazydeck/commit/87304e90a693621b36da005c6dd36ddd456ff595))
+* **nix:** update vendorHash for the go-dependencies bump ([#157](https://github.com/KevinTCoughlin/lazydeck/issues/157)) ([cfc6797](https://github.com/KevinTCoughlin/lazydeck/commit/cfc67978b3dce32d6c467c7e756e5f2363abc908))
+* **notify:** send the Discord payload to Canary and PTB webhook URLs ([#152](https://github.com/KevinTCoughlin/lazydeck/issues/152)) [skip ci] ([b2c2e46](https://github.com/KevinTCoughlin/lazydeck/commit/b2c2e460ecf9bf7fcf25f7cc242420cf0730f488))
+
+
+### Dependencies
+
+* bump the go-dependencies group with 3 updates ([#153](https://github.com/KevinTCoughlin/lazydeck/issues/153)) ([2cfd1a5](https://github.com/KevinTCoughlin/lazydeck/commit/2cfd1a56aeef2d139f5dd14946dd7e7af67bee21))
+
 ## [0.5.5](https://github.com/KevinTCoughlin/lazydeck/compare/v0.5.4...v0.5.5) (2026-12-06)
 
 
