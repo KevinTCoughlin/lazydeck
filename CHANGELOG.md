@@ -11,6 +11,13 @@ the last release are collected in the open `chore(main): release …` pull
 request rather than an Unreleased section here. Earlier entries follow
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.7](https://github.com/KevinTCoughlin/lazydeck/compare/v0.5.6...v0.5.7) (2026-12-09)
+
+
+### Miscellaneous
+
+* release 0.5.7 ([#159](https://github.com/KevinTCoughlin/lazydeck/issues/159)) ([6749514](https://github.com/KevinTCoughlin/lazydeck/commit/6749514f29493f7bcfbea31f6737e06e679c5a6e))
+
 ## [0.5.6](https://github.com/KevinTCoughlin/lazydeck/compare/v0.5.5...v0.5.6) (2026-12-08)
 
 
