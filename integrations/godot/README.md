@@ -1,7 +1,7 @@
 # LazyDeck Godot plugin
 
 A Godot 4 editor plugin that talks to `lazydeck serve` (see the root
-README's ["How it talks to devices"](../../README.md) and issue #13) so
+README's ["How it talks to devices"](../../README.md#how-it-talks-to-devices) and issue #13) so
 you can discover, pair, and inspect Steam Deck / Steam Machine devkits
 without leaving the editor.
 
@@ -25,7 +25,7 @@ The dock (bottom-right editor panel) covers:
 
 - Launching/stopping a deployed title: this is intentionally unsupported by
   the SteamOS devkit protocol; start or stop the title in the device's Steam
-  UI. See [`docs/DEVICE_LAUNCH.md`](../../../docs/DEVICE_LAUNCH.md).
+  UI. See [`docs/DEVICE_LAUNCH.md`](../../docs/DEVICE_LAUNCH.md).
 - Pairing a device discovered over mDNS that isn't already in
   `devices.toml` — `lazydeck serve` reads `devices.toml` once at
   startup, so add the device to the config and restart `lazydeck

@@ -24,8 +24,8 @@ on:
     workflows: [CI]
     types: [completed]
 
-permissions:
-  contents: read
+# Read by default. Each job replaces this with only the scopes it calls.
+permissions: read-all
 
 jobs:
   label:
@@ -66,6 +66,9 @@ jobs:
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
+      # The merge API writes the squash commit (contents) and closes the PR
+      # (pull-requests). Both are required for the GITHUB_TOKEN fallback when
+      # RELEASE_BOT_TOKEN is unset; that app token has its own rights.
       contents: write
       pull-requests: write
     steps:

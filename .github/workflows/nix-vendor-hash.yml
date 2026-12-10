@@ -11,10 +11,11 @@ name: Nix vendorHash
 # Scorecard flags.
 #
 # GITHUB_TOKEN: Dependabot-triggered pull_request runs are read-only unless
-# permissions below widen the token. contents: write pushes the one-line
-# hash update. actions: write cancels the in-progress CI run and dispatches
-# a replacement. pull-requests: write squash-merges a labeled patch/minor
-# update after that run is green. The push uses GITHUB_TOKEN on purpose:
+# a permissions key widens the token. That key is on the update job, not the
+# workflow: contents: write pushes the one-line hash update and squash-merges,
+# actions: write cancels the in-progress CI run and dispatches a replacement,
+# and pull-requests: write lists and merges the labeled patch/minor update.
+# The push uses GITHUB_TOKEN on purpose:
 # pushes authenticated with it do not start workflows, so this file cannot
 # loop. workflow_dispatch is the exception, and that is how the replacement
 # CI run is started. workflow_run listeners (Dependabot auto-merge) do not
@@ -33,10 +34,9 @@ on:
       - go.mod
       - go.sum
 
-permissions:
-  contents: write
-  actions: write
-  pull-requests: write
+# Read by default. The update job is the only one, and it opts into the
+# three writes its steps use. A job permissions block replaces this default.
+permissions: read-all
 
 concurrency:
   group: nix-vendor-hash-${{ github.event.pull_request.number }}
@@ -51,6 +51,10 @@ jobs:
       startsWith(github.event.pull_request.head.ref, 'dependabot/go_modules/')
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    permissions:
+      contents: write # push the vendorHash commit; squash-merge the PR
+      actions: write # cancel, rerun, and workflow_dispatch CI
+      pull-requests: write # list, view, and merge the Dependabot PR
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

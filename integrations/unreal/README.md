@@ -1,7 +1,7 @@
 # LazyDeck Unreal Engine plugin
 
 An Unreal Engine editor plugin that talks to `lazydeck serve` (see the root
-README's ["How it talks to devices"](../../README.md) and issue #13) so you
+README's ["How it talks to devices"](../../README.md#how-it-talks-to-devices) and issue #13) so you
 can discover, pair, and inspect Steam Deck / Steam Machine devkits without
 leaving the Unreal Editor. The Unreal counterpart of the
 [Godot plugin](../godot) and the [Unity package](../unity) — same API,

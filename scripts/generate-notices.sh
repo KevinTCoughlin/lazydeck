@@ -4,8 +4,9 @@
 #
 # "Reproducible" here means: derived solely from go.mod/go.sum via the
 # `go-licenses` tool, so re-running after a dependency bump regenerates an
-# accurate notice file with no manual curation. CI/release invoke this so
-# published archives always ship current notices.
+# accurate notice file with no manual curation. Re-run it after a Go
+# dependency change and commit THIRD_PARTY_GO.md (see CONTRIBUTING.md).
+# Release archives ship that committed file; CI does not regenerate it.
 #
 # Requires: go, and github.com/google/go-licenses (installed on demand below).
 set -euo pipefail
@@ -39,6 +40,13 @@ together with its license. Do not edit by hand; re-run the script instead.
 
 {{ if .LicenseText }}```
 {{ .LicenseText }}
+{{- if eq .Name "github.com/kevintcoughlin/lazydeck" }}
+---
+
+lazydeck vendors devkit_client from Valve/Collabora's steamos-devkit project
+(also MIT-licensed) under python/vendor/. See
+python/vendor/LICENSE-steamos-devkit for its original copyright notice.
+{{ end }}
 ```{{ end }}
 {{ end }}
 TMPL
