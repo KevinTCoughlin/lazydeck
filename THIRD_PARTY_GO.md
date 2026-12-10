@@ -104,7 +104,7 @@ SOFTWARE.
 ## github.com/charmbracelet/bubbles
 
 - License: MIT
-- Source: https://github.com/charmbracelet/bubbles/blob/v1.0.0/LICENSE
+- Source: https://github.com/charmbracelet/bubbles/blob/v1.0.1/LICENSE
 
 ```
 MIT License
@@ -134,7 +134,7 @@ SOFTWARE.
 ## github.com/charmbracelet/bubbletea
 
 - License: MIT
-- Source: https://github.com/charmbracelet/bubbletea/blob/v1.3.10/LICENSE
+- Source: https://github.com/charmbracelet/bubbletea/blob/v1.3.11/LICENSE
 
 ```
 MIT License
@@ -194,7 +194,7 @@ SOFTWARE.
 ## github.com/charmbracelet/lipgloss
 
 - License: MIT
-- Source: https://github.com/charmbracelet/lipgloss/blob/v1.1.0/LICENSE
+- Source: https://github.com/charmbracelet/lipgloss/blob/v1.1.1/LICENSE
 
 ```
 MIT License
@@ -504,7 +504,7 @@ SOFTWARE.
 ## github.com/modelcontextprotocol/go-sdk
 
 - License: Apache-2.0
-- Source: https://github.com/modelcontextprotocol/go-sdk/blob/v1.7.0/LICENSE
+- Source: https://github.com/modelcontextprotocol/go-sdk/blob/v1.9.0/LICENSE
 
 ```
 The MCP project is undergoing a licensing transition from the MIT License to the Apache License, Version 2.0 ("Apache-2.0"). All new code and specification contributions to the project are licensed under Apache-2.0. Documentation contributions (excluding specifications) are licensed under CC-BY-4.0.
