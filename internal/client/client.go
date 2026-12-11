@@ -367,7 +367,7 @@ func (c *Client) ListGames(ctx context.Context, machine, login string) ([]any, e
 // and the deploy fails once it reaches that step, even though the rsync
 // itself succeeds.
 func (c *Client) Deploy(ctx context.Context, machine, login, gameID, directory string, deleteExtraneous bool, argv []string) error {
-	args := []string{"deploy", "--machine", machine, "--name", gameID, "--directory", directory}
+	args := []string{"deploy", "--machine", machine, "--name", gameID, "--directory", localDir(directory)}
 	if login != "" {
 		args = append(args, "--login", login)
 	}
@@ -382,6 +382,23 @@ func (c *Client) Deploy(ctx context.Context, machine, login, gameID, directory s
 	return err
 }
 
+// localDir resolves a relative local directory against this process's
+// working directory. run starts cli.py in PythonDir, so passing "./build"
+// through unchanged would deploy (or sync logs into) a path inside the
+// bundled Python runtime instead of the one the user typed. A leading "~"
+// is left alone for cli.py's expanduser, and a path that can't be resolved
+// is passed through for cli.py to report.
+func localDir(dir string) string {
+	if dir == "" || filepath.IsAbs(dir) || strings.HasPrefix(dir, "~") {
+		return dir
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return dir
+	}
+	return abs
+}
+
 // Delete removes a previously deployed title from the devkit.
 func (c *Client) Delete(ctx context.Context, machine, login, gameID string) error {
 	args := []string{"delete", "--machine", machine, "--name", gameID}
@@ -394,7 +411,7 @@ func (c *Client) Delete(ctx context.Context, machine, login, gameID string) erro
 
 // SyncLogs pulls a title's logs down into a local directory.
 func (c *Client) SyncLogs(ctx context.Context, machine, login, gameID, directory string) error {
-	args := []string{"sync-logs", "--machine", machine, "--name", gameID, "--directory", directory}
+	args := []string{"sync-logs", "--machine", machine, "--name", gameID, "--directory", localDir(directory)}
 	if login != "" {
 		args = append(args, "--login", login)
 	}
