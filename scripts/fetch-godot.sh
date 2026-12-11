@@ -17,7 +17,7 @@
 #   <output_dir>/export_templates/<ver>.stable/  Linux export templates
 set -euo pipefail
 
-readonly GODOT_VERSION="${GODOT_VERSION:-4.7.2}"
+readonly GODOT_VERSION="${GODOT_VERSION:-4.8}"
 readonly BASE_URL="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
 readonly OUTPUT_DIR="${1:-/usr/local/godot}"
 readonly EDITOR_ONLY="${GODOT_EDITOR_ONLY:-0}"
