@@ -292,3 +292,45 @@ func readLines(t *testing.T, path string) []string {
 	}
 	return lines
 }
+
+// cli.py runs with the Python runtime's directory as its working directory,
+// so a relative --directory has to be resolved against lazydeck's own
+// working directory first, or "./build" deploys (and "logs" syncs into) a
+// path inside the bundled runtime. "~" is left for cli.py to expand.
+func TestLocalDirectoriesResolveAgainstCallerWorkingDirectory(t *testing.T) {
+	ctx := context.Background()
+	wd := t.TempDir()
+	t.Chdir(wd)
+	cases := []struct {
+		name string
+		call func(c *Client, dir string) error
+		flag string
+	}{
+		{"deploy", func(c *Client, dir string) error { return c.Deploy(ctx, "deck.local", "", "game", dir, false, nil) }, "--directory"},
+		{"sync logs", func(c *Client, dir string) error { return c.SyncLogs(ctx, "deck.local", "", "game", dir) }, "--directory"},
+	}
+	dirs := map[string]string{
+		"build":      filepath.Join(wd, "build"),
+		"./out/logs": filepath.Join(wd, "out", "logs"),
+		"/abs/build": "/abs/build",
+		"~/build":    "~/build",
+	}
+	for _, c := range cases {
+		for in, want := range dirs {
+			t.Run(c.name+" "+in, func(t *testing.T) {
+				f := newFakeUV(t, okNull, 0)
+				if err := c.call(f.client, in); err != nil {
+					t.Fatalf("call: %v", err)
+				}
+				args := f.cliArgs(t)
+				i := slices.Index(args, c.flag)
+				if i < 0 || i+1 >= len(args) {
+					t.Fatalf("cli.py argv %q has no %s", args, c.flag)
+				}
+				if got := args[i+1]; got != want {
+					t.Fatalf("%s = %q, want %q (cli.py runs in %s)", c.flag, got, want, f.client.PythonDir)
+				}
+			})
+		}
+	}
+}
