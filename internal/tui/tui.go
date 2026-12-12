@@ -1134,7 +1134,9 @@ func (m Model) updateWizard(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		found := m.wizard.items[m.wizard.cursor]
-		dev := config.Device{Name: found.Name, Machine: found.Address}
+		// The name is saved to devices.toml and shown by every other
+		// command, so it is cleaned here and not only when drawn.
+		dev := config.Device{Name: clean(found.Name), Machine: found.Address}
 		if m.configPath != "" {
 			if err := config.AddDevice(m.configPath, m.cfg, dev); err != nil {
 				m.log = append(m.log, fmt.Sprintf("add device %q FAILED: %v", found.Name, err))
@@ -1343,10 +1345,14 @@ func (m Model) detailPanel(width, height int) string {
 	}
 	device := m.devices[index]
 	status, statusStyle := m.renderState(device)
-	if device.busy {
-		status = m.spinner.View() + " " + status
-	}
 	valueWidth := max(12, width-12)
+	// The spinner is added after truncate, which would otherwise show any
+	// styling the spinner carries as text.
+	if device.busy {
+		status = m.spinner.View() + " " + truncate(status, valueWidth-2)
+	} else {
+		status = truncate(status, valueWidth)
+	}
 	login := device.dev.Login
 	if login == "" {
 		login = "auto"
@@ -1355,7 +1361,7 @@ func (m Model) detailPanel(width, height int) string {
 		dimStyle.Render("Name") + "     " + truncate(device.dev.Name, valueWidth),
 		dimStyle.Render("Machine") + "  " + truncate(device.dev.Machine, valueWidth),
 		dimStyle.Render("Login") + "    " + truncate(login, valueWidth),
-		dimStyle.Render("Status") + "   " + statusStyle.Render(truncate(status, valueWidth)),
+		dimStyle.Render("Status") + "   " + statusStyle.Render(status),
 	}
 	if device.lastErr != nil {
 		lines = append(lines, dimStyle.Render("Error")+"    "+errStyle.Render(truncate(device.lastErr.Error(), valueWidth)))
@@ -1439,7 +1445,7 @@ func (m Model) wizardView() string {
 		return b.String()
 	}
 	if m.wizard.err != nil {
-		b.WriteString(errStyle.Render("discover failed: "+m.wizard.err.Error()) + "\n")
+		b.WriteString(errStyle.Render("discover failed: "+clean(m.wizard.err.Error())) + "\n")
 		b.WriteString("\n" + helpStyle.Render("esc back"))
 		return b.String()
 	}
@@ -1456,17 +1462,20 @@ func (m Model) wizardView() string {
 			cursor = "> "
 			style = selectedStyle
 		}
-		b.WriteString(style.Render(fmt.Sprintf("%s%-24s %s:%d", cursor, d.Name, d.Address, d.Port)) + "\n")
+		// Names and addresses come from mDNS, so from anything on the LAN.
+		b.WriteString(style.Render(fmt.Sprintf("%s%-24s %s:%d", cursor, clean(d.Name), clean(d.Address), d.Port)) + "\n")
 	}
 	b.WriteString("\n" + helpStyle.Render("↑/↓ select · enter add + register · esc cancel"))
 	return b.String()
 }
 
-// truncate cuts s to n runes plus an ellipsis, never splitting a rune.
+// truncate makes s safe to draw (see clean) and cuts it to n runes plus an
+// ellipsis, never splitting a rune. Every piece of outside text the panels
+// show goes through it.
 func truncate(s string, n int) string {
-	r := []rune(s)
+	r := []rune(clean(s))
 	if len(r) <= n {
-		return s
+		return string(r)
 	}
 	return string(r[:n]) + "…"
 }
