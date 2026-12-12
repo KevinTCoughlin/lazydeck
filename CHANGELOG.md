@@ -11,6 +11,13 @@ the last release are collected in the open `chore(main): release …` pull
 request rather than an Unreleased section here. Earlier entries follow
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.8](https://github.com/KevinTCoughlin/lazydeck/compare/v0.5.7...v0.5.8) (2026-12-12)
+
+
+### Fixed
+
+* **client:** resolve a relative deploy or log directory against the working directory ([#164](https://github.com/KevinTCoughlin/lazydeck/issues/164)) [skip ci] ([1b01339](https://github.com/KevinTCoughlin/lazydeck/commit/1b01339eadb3183444c60bbcf83289b56492cc15))
+
 ## [0.5.7](https://github.com/KevinTCoughlin/lazydeck/compare/v0.5.6...v0.5.7) (2026-12-09)
 
 
