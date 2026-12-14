@@ -131,6 +131,13 @@ func Save(path string, cfg *Config) error {
 // any error before the rename. Keeping the temp file in the same directory is
 // what makes the final rename atomic on POSIX filesystems.
 func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+	// Write through a symlink (a dotfiles-managed devices.toml) to its
+	// target: renaming over the link would replace it with a regular file.
+	// The temp file then lands beside the target, keeping the rename on
+	// one filesystem.
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		path = resolved
+	}
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
 	if err != nil {

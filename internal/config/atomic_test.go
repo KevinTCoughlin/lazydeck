@@ -86,3 +86,50 @@ func TestAPIKeysAndUserConfigPathsHonorXDGConfigHome(t *testing.T) {
 		t.Errorf("config dir was not created: %v", err)
 	}
 }
+
+// A devices.toml kept in a dotfiles repo is usually a symlink into it
+// (stow, chezmoi, home-manager). Adding a device must write through the
+// link, not rename a regular file over it: that would leave the dotfiles
+// copy without the device and cut lazydeck off from later edits to it.
+func TestAddDeviceWritesThroughSymlinkedConfig(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	dir := t.TempDir()
+	target := filepath.Join(dir, "dotfiles", "devices.toml")
+	link := filepath.Join(dir, "config", "devices.toml")
+	for _, d := range []string{filepath.Dir(target), filepath.Dir(link)} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(target, []byte("# my fleet\n[[device]]\nname = \"a\"\nmachine = \"a.local\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := Load(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := AddDevice(link, cfg, Device{Name: "b", Machine: "b.local"}); err != nil {
+		t.Fatal(err)
+	}
+
+	info, err := os.Lstat(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("%s was replaced by a regular file (mode %v)", link, info.Mode())
+	}
+	data, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `name = "b"`) {
+		t.Errorf("the link's target did not get the new device:\n%s", data)
+	}
+}
