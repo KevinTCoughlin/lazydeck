@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"syscall"
 	"text/template"
+	"unicode/utf8"
 
 	"github.com/BurntSushi/toml"
 	"gopkg.in/yaml.v3"
@@ -181,6 +182,13 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
 // existing. In "replace" mode local devices are ignored, so AddDevice
 // refuses rather than saving a device that would vanish on the next load.
 func AddDevice(path string, cfg *Config, d Device) error {
+	// TOML text must be UTF-8. A field that isn't would be written as is
+	// into a new devices.toml, which then fails to load at all.
+	for _, f := range [...]struct{ field, value string }{{"name", d.Name}, {"machine", d.Machine}, {"login", d.Login}} {
+		if !utf8.ValidString(f.value) {
+			return fmt.Errorf("not adding device %q: its %s is not valid UTF-8", d.Name, f.field)
+		}
+	}
 	for _, existing := range cfg.Devices {
 		if existing.Name == d.Name {
 			return fmt.Errorf("device %q already exists", d.Name)
