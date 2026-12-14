@@ -1332,7 +1332,10 @@ func (m Model) devicePanel(width, height int) string {
 		} else if strings.HasPrefix(state, "unknown") {
 			symbol = "[?]"
 		}
-		line := fmt.Sprintf("%s%s%-*s %s", cursor, mark, nameWidth, truncate(device.dev.Name, nameWidth), stateStyle.Render(symbol))
+		// Padded by cells, as %-*s would pad by runes.
+		name := truncate(device.dev.Name, nameWidth)
+		name += strings.Repeat(" ", max(0, nameWidth-lipgloss.Width(name)))
+		line := fmt.Sprintf("%s%s%s %s", cursor, mark, name, stateStyle.Render(symbol))
 		lines = append(lines, style.Render(line))
 	}
 	return renderPanel(title, strings.Join(lines, "\n"), width, height)
@@ -1469,13 +1472,25 @@ func (m Model) wizardView() string {
 	return b.String()
 }
 
-// truncate makes s safe to draw (see clean) and cuts it to n runes plus an
-// ellipsis, never splitting a rune. Every piece of outside text the panels
-// show goes through it.
+// truncate makes s safe to draw (see clean) and cuts it to n terminal cells
+// plus an ellipsis, never splitting a rune. Every piece of outside text the
+// panels show goes through it. Cells, not runes: a CJK or emoji device name
+// takes two cells per rune, and cut by runes it wraps the panel's rows out
+// from under the mouse.
 func truncate(s string, n int) string {
-	r := []rune(clean(s))
-	if len(r) <= n {
-		return string(r)
+	s = clean(s)
+	if lipgloss.Width(s) <= n {
+		return s
 	}
-	return string(r[:n]) + "…"
+	var b strings.Builder
+	width := 0
+	for _, r := range s {
+		w := lipgloss.Width(string(r))
+		if width+w > n {
+			break
+		}
+		b.WriteRune(r)
+		width += w
+	}
+	return b.String() + "…"
 }
