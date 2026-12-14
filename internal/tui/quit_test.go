@@ -96,3 +96,39 @@ func waitForProcessGone(pid int, timeout time.Duration) bool {
 	}
 	return false
 }
+
+// The terminal is in raw mode, so ctrl+c arrives as a key, never as SIGINT.
+// It has to quit from every mode, not only the device list: in a prompt or
+// the filter the text input swallowed it, and the wizard ignored it.
+func TestCtrlCQuitsFromEveryMode(t *testing.T) {
+	cfg := &config.Config{Devices: []config.Device{{Name: "dev", Machine: "deck.local"}}}
+	press := func(key string) func(Model) Model {
+		return func(m Model) Model {
+			u, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)})
+			return u.(Model)
+		}
+	}
+	cases := map[string]func(Model) Model{
+		"device list":   func(m Model) Model { return m },
+		"deploy prompt": press("d"),
+		"filter":        press("/"),
+		"help":          press("?"),
+		"add-device wizard": func(m Model) Model {
+			m.mode = modeWizard
+			m.wizard = wizardState{loading: true}
+			return m
+		},
+	}
+	for name, setup := range cases {
+		t.Run(name, func(t *testing.T) {
+			m := setup(NewWithUserConfig(nil, cfg, "", nil))
+			_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+			if cmd == nil {
+				t.Fatal("ctrl+c returned no command: the TUI keeps running")
+			}
+			if _, ok := cmd().(tea.QuitMsg); !ok {
+				t.Fatal("ctrl+c did not quit")
+			}
+		})
+	}
+}

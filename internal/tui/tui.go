@@ -523,6 +523,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateMouse(msg)
 
 	case tea.KeyMsg:
+		// Raw mode delivers ctrl+c as a key, never SIGINT, so it must quit
+		// before any mode or text input gets to swallow it.
+		if msg.Type == tea.KeyCtrlC {
+			if m.gate != nil {
+				m.gate.cancel()
+			}
+			return m, tea.Quit
+		}
 		switch m.mode {
 		case modeHelp:
 			return m.updateHelp(msg)
