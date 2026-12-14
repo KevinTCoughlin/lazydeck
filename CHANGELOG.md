@@ -11,6 +11,13 @@ the last release are collected in the open `chore(main): release …` pull
 request rather than an Unreleased section here. Earlier entries follow
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.10](https://github.com/KevinTCoughlin/lazydeck/compare/v0.5.9...v0.5.10) (2026-12-14)
+
+
+### Fixed
+
+* **config:** refuse device fields that are not valid UTF-8 ([4763044](https://github.com/KevinTCoughlin/lazydeck/commit/4763044b58a82c54271763ff92d526f17478d3cc))
+
 ## [0.5.9](https://github.com/KevinTCoughlin/lazydeck/compare/v0.5.8...v0.5.9) (2026-12-12)
 
 
