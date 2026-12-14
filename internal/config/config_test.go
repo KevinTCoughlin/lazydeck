@@ -251,6 +251,30 @@ func TestAddDeviceDoesNotMutateOnSaveFailure(t *testing.T) {
 	}
 }
 
+// TestAddDeviceRefusesInvalidUTF8 covers the input FuzzAddDevice found:
+// TOML must be UTF-8, so a field that isn't would have been written into a
+// new devices.toml that no later Load can parse.
+func TestAddDeviceRefusesInvalidUTF8(t *testing.T) {
+	for _, d := range []Device{
+		{Name: "a\xff", Machine: "m"},
+		{Name: "a", Machine: "m\xc3"},
+		{Name: "a", Machine: "m", Login: "\xda"},
+	} {
+		path := filepath.Join(t.TempDir(), "devices.toml")
+		cfg := &Config{}
+		err := AddDevice(path, cfg, d)
+		if err == nil || !strings.Contains(err.Error(), "not valid UTF-8") {
+			t.Fatalf("AddDevice(%q) = %v, want a UTF-8 error", d, err)
+		}
+		if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
+			t.Fatalf("AddDevice(%q) created %s despite failing", d, path)
+		}
+		if len(cfg.Devices) != 0 {
+			t.Fatalf("AddDevice(%q) changed the in-memory config: %+v", d, cfg.Devices)
+		}
+	}
+}
+
 // TestAddDevicePreservesRefreshInterval verifies staging a copy for the atomic
 // write doesn't drop non-device config fields.
 func TestAddDevicePreservesRefreshInterval(t *testing.T) {
