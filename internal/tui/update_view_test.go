@@ -551,3 +551,37 @@ func TestFuzzyMatchNonASCII(t *testing.T) {
 		}
 	}
 }
+
+// A device name in double-width characters (mDNS lets any devkit on the LAN
+// announce one) must still fit its row. Cut by runes it took twice the
+// cells and wrapped, so the rows below shifted and a click selected the
+// wrong device.
+func TestWideDeviceNameKeepsRowsAligned(t *testing.T) {
+	cfg := &config.Config{Devices: []config.Device{
+		{Name: strings.Repeat("デ", 60), Machine: "a.local"},
+		{Name: "second", Machine: "b.local"},
+	}}
+	m := NewWithUserConfig(nil, cfg, "", nil)
+	u, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	m = u.(Model)
+
+	lines := strings.Split(m.View(), "\n")
+	row := m.deviceListTop() + 1 // the row updateMouse maps to the second device
+	if !strings.Contains(lines[row], "second") {
+		t.Errorf("row %d should show the second device, got %q", row, lines[row])
+	}
+	u, _ = m.Update(tea.MouseMsg{X: 5, Y: row, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	m = u.(Model)
+	if got := m.devices[m.selectedDeviceIndex()].dev.Name; got != "second" {
+		t.Errorf("clicked row %d, selected %q", row, got)
+	}
+}
+
+func TestTruncateCountsCells(t *testing.T) {
+	if got := truncate("デバイス名", 4); got != "デバ…" {
+		t.Errorf("truncate to 4 cells = %q, want %q", got, "デバ…")
+	}
+	if got := truncate("deck", 4); got != "deck" {
+		t.Errorf("a name that fits was changed: %q", got)
+	}
+}
