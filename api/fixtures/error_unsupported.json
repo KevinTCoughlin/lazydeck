@@ -1,6 +1,6 @@
 {
   "error": {
     "kind": "unsupported",
-    "message": "launch is not yet implemented by the LazyDeck backend; check /v1/capabilities"
+    "message": "remote stop is not supported by the SteamOS devkit protocol; stop the title from the device's Steam UI"
   }
 }

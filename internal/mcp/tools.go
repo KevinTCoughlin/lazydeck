@@ -16,16 +16,17 @@ import (
 // already poll job progress at.
 const jobPollInterval = 1 * time.Second
 
-// deployToolTimeout/syncLogsToolTimeout bound how long the deploy/sync_logs
-// tools block waiting for the job to finish before returning control to
+// deployToolTimeout/syncLogsToolTimeout/launchToolTimeout bound how long the
+// deploy/sync_logs/launch_game tools block waiting for the job to finish before returning control to
 // the MCP client with the job still running; these match the server's own
 // per-operation deadlines (internal/server/handlers.go's deployTimeout/
-// logsSyncTimeout) plus a little headroom for the poll cadence above, so a
+// logsSyncTimeout/launchTimeout) plus a little headroom for the poll cadence above, so a
 // tool call that hits its own timeout is reporting "still running", not
 // racing the server's harder deadline.
 const (
 	deployToolTimeout   = 11 * time.Minute
 	syncLogsToolTimeout = 3 * time.Minute
+	launchToolTimeout   = 70 * time.Second
 )
 
 // maxDiscoverTimeoutSeconds mirrors internal/server/handlers.go's own
@@ -243,27 +244,32 @@ func registerMutatingTools(s *mcp.Server, cli *mcpapi.Client) {
 		return toolJSONResult(map[string]any{"job": job})
 	})
 
-	type gameArgs struct {
+	type launchArgs struct {
+		DeviceID string `json:"device_id" jsonschema:"the configured device id"`
+		GameID   string `json:"game_id" jsonschema:"the game id the title was deployed as; letters, digits, '.', '_' only, like deploy's game_id"`
+	}
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "launch_game",
+		Description: "Start a deployed title on a devkit through its Steam client (Valve's steam-devkit-rpc run-game) and wait for " +
+			"Steam to accept or refuse it (up to " + launchToolTimeout.String() + "). The job succeeds when Steam accepts the " +
+			"request, not when the game exits. The device must be in Game Mode with Steam running.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args launchArgs) (*mcp.CallToolResult, any, error) {
+		job, err := cli.Launch(ctx, args.DeviceID, args.GameID)
+		if err != nil {
+			return toolAPIError(err)
+		}
+		return waitAndResult(ctx, cli, job, launchToolTimeout)
+	})
+
+	type stopArgs struct {
 		DeviceID string `json:"device_id" jsonschema:"the configured device id"`
 		GameID   string `json:"game_id" jsonschema:"the deployed title's game id"`
 	}
 	mcp.AddTool(s, &mcp.Tool{
-		Name: "launch_game",
-		Description: "Launch a deployed title. Currently always returns \"unsupported\": the SteamOS devkit protocol " +
-			"has no remote launch primitive yet; start the title from the device's Steam UI. Check get_capabilities first.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, args gameArgs) (*mcp.CallToolResult, any, error) {
-		out, err := cli.Launch(ctx, args.DeviceID, args.GameID)
-		if err != nil {
-			return toolAPIError(err)
-		}
-		return toolJSONResult(out)
-	})
-
-	mcp.AddTool(s, &mcp.Tool{
 		Name: "stop_game",
-		Description: "Stop a running title. Currently always returns \"unsupported\": the SteamOS devkit protocol " +
-			"has no remote stop primitive yet; stop the title from the device's Steam UI. Check get_capabilities first.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, args gameArgs) (*mcp.CallToolResult, any, error) {
+		Description: "Stop a running title. Always returns \"unsupported\": the SteamOS devkit protocol has no remote stop " +
+			"primitive, so stop the title from the device's Steam UI. Check get_capabilities first.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args stopArgs) (*mcp.CallToolResult, any, error) {
 		out, err := cli.Stop(ctx, args.DeviceID, args.GameID)
 		if err != nil {
 			return toolAPIError(err)

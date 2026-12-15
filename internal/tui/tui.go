@@ -1,7 +1,7 @@
 // Package tui implements the lazydocker-style interactive terminal UI:
 // a panel per configured devkit (Steam Machine / Steam Deck / ...) with
-// keyboard-driven pair / deploy / status-refresh / log-tail / remote-shell
-// actions, each backed by the vendored Python devkit client.
+// keyboard-driven pair / deploy / launch / status-refresh / log-tail /
+// remote-shell actions, each backed by the vendored Python devkit client.
 package tui
 
 import (
@@ -63,7 +63,7 @@ func (d deviceState) errorKind() string {
 }
 
 // promptStep drives the small sequential text-input flows used by the
-// deploy / sync-logs / delete keybindings (each may need 1-2 free-form
+// deploy / launch / sync-logs / delete keybindings (each may need 1-2 free-form
 // values, e.g. a gameid and a local directory).
 type promptStep int
 
@@ -74,6 +74,7 @@ const (
 	promptLogsName
 	promptLogsDir
 	promptDeleteName
+	promptLaunchName
 	// promptDeleteConfirm is a single-keypress (not text-input) yes/no
 	// gate before an actual delete fires. Modeled on lazygit's
 	// default-on confirmation dialogs for destructive actions (e.g.
@@ -100,7 +101,7 @@ type Model struct {
 	promptIndices []int
 
 	// selected tracks multi-selected devices (toggled with space) for batch
-	// deploy / sync-logs / delete. Empty selection means "just the cursor".
+	// deploy / launch / sync-logs / delete. Empty selection means "just the cursor".
 	selected map[int]bool
 
 	spinner spinner.Model
@@ -152,7 +153,7 @@ var reservedKeys = map[string]bool{
 	"ctrl+c": true, "q": true, "esc": true,
 	"up": true, "k": true, "down": true, "j": true,
 	"/": true, "s": true, "r": true, " ": true,
-	"d": true, "l": true, "x": true, "g": true, "f": true, "a": true,
+	"d": true, "l": true, "x": true, "g": true, "f": true, "a": true, "o": true,
 	"?": true, "enter": true,
 }
 
@@ -355,6 +356,18 @@ func syncLogsCmd(parent context.Context, cli *client.Client, index int, opID uin
 		defer cancel()
 		err := cli.SyncLogs(ctx, dev.Machine, dev.Login, name, dir)
 		return actionDoneMsg{index: index, opID: opID, action: fmt.Sprintf("sync-logs %s", name), err: err}
+	}
+}
+
+// launchCmd asks the device's Steam client to start a deployed title. The
+// bridge returns once Steam accepts or refuses (steam-devkit-rpc waits 5 s
+// for an answer), so this deadline covers uv, SSH and that wait.
+func launchCmd(parent context.Context, cli *client.Client, index int, opID uint64, dev config.Device, name string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(parent, time.Minute)
+		defer cancel()
+		err := cli.Launch(ctx, dev.Machine, dev.Login, name)
+		return actionDoneMsg{index: index, opID: opID, action: fmt.Sprintf("launch %s", name), err: err}
 	}
 }
 
@@ -741,6 +754,12 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.promptIndices = m.targetIndices()
 		return m.startPrompt(promptLogsName, promptLabel("gameid to fetch logs for: ", len(m.promptIndices))), nil
+	case "o":
+		if m.selectedDeviceIndex() < 0 {
+			break
+		}
+		m.promptIndices = m.targetIndices()
+		return m.startPrompt(promptLaunchName, promptLabel("gameid to launch: ", len(m.promptIndices))), nil
 	case "x":
 		if m.selectedDeviceIndex() < 0 {
 			break
@@ -1036,7 +1055,7 @@ func (m Model) updatePrompt(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // advancePrompt runs after Enter on a populated prompt: either moves to the
 // next field (e.g. gameid -> directory) or fires the underlying action
 // across every device in m.promptIndices (usually just the cursor, or the
-// multi-selected set if the user pressed space before d/l/x).
+// multi-selected set if the user pressed space before d/o/l/x).
 func (m Model) advancePrompt(value string) (tea.Model, tea.Cmd) {
 	switch m.step {
 	case promptDeployName:
@@ -1072,6 +1091,21 @@ func (m Model) advancePrompt(value string) (tea.Model, tea.Cmd) {
 			}
 			m.log = append(m.log, fmt.Sprintf("syncing logs for %s from %s ...", m.pendingName, m.devices[i].dev.Name))
 			cmds = append(cmds, m.track(syncLogsCmd(m.commandContext(), m.cli, i, id, m.devices[i].dev, m.pendingName, value)))
+		}
+		m.selected = make(map[int]bool)
+		return m, tea.Batch(cmds...)
+	case promptLaunchName:
+		m.step = promptNone
+		m.input.Blur()
+		cmds := make([]tea.Cmd, 0, len(m.promptIndices))
+		for _, i := range m.promptIndices {
+			id, ok := m.beginOp(i)
+			if !ok {
+				m.log = append(m.log, fmt.Sprintf("%s is busy; skipping launch", m.devices[i].dev.Name))
+				continue
+			}
+			m.log = append(m.log, fmt.Sprintf("launching %s on %s ...", value, m.devices[i].dev.Name))
+			cmds = append(cmds, m.track(launchCmd(m.commandContext(), m.cli, i, id, m.devices[i].dev, value)))
 		}
 		m.selected = make(map[int]bool)
 		return m, tea.Batch(cmds...)
@@ -1420,10 +1454,11 @@ var helpKeys = []struct{ key, desc string }{
 	{"↑/k, ↓/j", "move cursor"},
 	{"mouse", "click a device to select it, scroll to move the cursor"},
 	{"/", "fuzzy-filter the device list by name/machine (esc clears)"},
-	{"space", "toggle multi-select (batches d/l/x across selection)"},
+	{"space", "toggle multi-select (batches d/o/l/x across selection)"},
 	{"s", "refresh status of all devices"},
 	{"r", "register (pair) this workstation's key with the selected device"},
 	{"d", "deploy a build (prompts for gameid + local directory)"},
+	{"o", "launch a deployed title through the device's Steam client (prompts for gameid)"},
 	{"l", "sync logs down for a gameid (prompts for gameid + local directory)"},
 	{"x", "delete a deployed title (prompts for gameid, then y/n confirm)"},
 	{"g", "list games deployed on the selected device"},

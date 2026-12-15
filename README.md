@@ -303,11 +303,19 @@ path with their installed `lazydeck` binary.
 
 ### Launching deployed titles
 
-LazyDeck deploys and registers games with Steam, but does not remotely launch
-or stop them — the SteamOS devkit protocol has no launch/stop primitive, so
-start and stop a deployed title from the device's Steam UI.
-`/v1/capabilities` reports both operations as unavailable; see
-[the launch policy](docs/DEVICE_LAUNCH.md) for background.
+LazyDeck launches a deployed title through the device's Steam client, using
+the same command Valve's devkit client runs for its Start button
+(`~/devkit-utils/steam-devkit-rpc run-game`). Press `o` in the TUI, call
+`POST /v1/devices/{id}/games/{gameId}/launch` (a short job, `deploy` scope),
+or use the MCP `launch_game` tool. The device must be in Game Mode with Steam
+running. A successful launch means Steam accepted the request; it doesn't
+wait for the game to exit.
+
+There is no remote stop. The SteamOS devkit protocol has no stop primitive,
+so stop a title from the device's Steam UI. `/v1/capabilities` reports
+`launch: true` and `stop: false`. See [docs/DEVICE_LAUNCH.md](docs/DEVICE_LAUNCH.md)
+for how launch works, its error cases, and the `-` caveat it shares with
+deploy.
 
 ### Custom keybindings/commands (config.yml)
 
@@ -329,7 +337,7 @@ customCommands:
 Commands run via `sh -c` and may reference `{{.Name}}`, `{{.Machine}}`, and
 `{{.Login}}` from the targeted device. LazyDeck passes those values as
 positional shell arguments rather than source text, so device fields cannot
-inject additional shell commands. Like `d`/`l`/`x`, a custom command runs against
+inject additional shell commands. Like `d`/`o`/`l`/`x`, a custom command runs against
 every multi-selected device (`space`) if any are selected, otherwise just
 the one under the cursor. Keys that collide with a built-in binding (see
 the table below) are ignored so custom commands can never shadow lazydeck's
@@ -396,10 +404,11 @@ podman. Set `CONTAINER_ENGINE=docker` (or pass the engine, e.g.
 | `↓`/`j`   | next device                                                  |
 | mouse     | click a device to select it, scroll wheel to move the cursor |
 | `/`       | fuzzy-filter the device list by name/machine (`esc` clears)  |
-| `space`   | toggle multi-select (batches `d`/`l`/`x` across the selection)|
+| `space`   | toggle multi-select (batches `d`/`o`/`l`/`x` across the selection)|
 | `s`       | refresh status for all devices                               |
 | `r`       | register/pair the selected device                            |
 | `d`       | deploy — prompts for gameid, then local build directory      |
+| `o`       | launch a deployed title through the device's Steam client — prompts for gameid |
 | `l`       | sync-logs — prompts for gameid, then local directory to save |
 | `x`       | delete a previously deployed title — prompts for gameid, then a `y`/`n` confirmation (no undo) |
 | `g`       | list games currently deployed on the selected device          |
@@ -410,7 +419,7 @@ podman. Set `CONTAINER_ENGINE=docker` (or pass the engine, e.g.
 | `esc`     | cancel an in-progress prompt / wizard                        |
 | `q`       | quit                                                         |
 
-Selecting one or more devices with `space` before pressing `d`/`l`/`x` runs
+Selecting one or more devices with `space` before pressing `d`/`o`/`l`/`x` runs
 that operation across every selected device at once — the lazydocker-style
 "batch operation on the fleet" workflow.
 
@@ -424,7 +433,8 @@ uv run --no-dev --project python python cli.py <subcommand> --machine <host> [..
 
 `cli.py` imports the vendored `devkit_client` package and calls the same
 functions Valve's GUI calls (`register`, `steamos_get_status`, `list_games`,
-`new_or_ensure_game`, `sync_logs`, `delete_title`), each wrapped to emit a
+`new_or_ensure_game`, `sync_logs`, `delete_title`), plus Valve's on-device
+`steam-devkit-rpc run-game` for launch, each wrapped to emit a
 single JSON envelope (`{"ok": true, "data": ...}` or
 `{"ok": false, "error": ..., "error_kind": ...}`) that the Go side parses.
 
@@ -507,7 +517,8 @@ Protocol](https://modelcontextprotocol.io), using the official
 It discovers or auto-starts `lazydeck serve` exactly like the Godot/Unity
 integrations. Read-only tools (list devices, discover, status, games, job
 status) are always available; tools that change device or job state
-(deploy, pair, sync logs, cancel, launch/stop) are opt-in via
+(deploy, pair, sync logs, cancel, launch, and stop, which always reports
+unsupported) are opt-in via
 `--allow-mutations`, since an agent calling those is a different trust
 model than a human clicking a button in an editor.
 
@@ -532,8 +543,8 @@ lazydeck api-key revoke <id>   # takes effect on a running serve immediately
 The key prints once, on stdout; store it in your CI secret store. LazyDeck
 keeps only its SHA-256 digest (`~/.config/lazydeck/api-keys.json`, mode
 `0600`) and compares in constant time. Scopes are `read`, `discover`,
-`pair`, `deploy`, `logs:sync`, and `jobs:cancel`; a key may cancel only jobs
-it started. Run `lazydeck serve --port 47600` (any free port) so the job can
+`pair`, `deploy` (which also covers launch), `logs:sync`, and `jobs:cancel`;
+a key may cancel only jobs it started. Run `lazydeck serve --port 47600` (any free port) so the job can
 find the server without the connection file, then send
 `Authorization: Bearer $LAZYDECK_API_KEY`.
 

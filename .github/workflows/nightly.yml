@@ -75,6 +75,7 @@ jobs:
             go test ./internal/apikey -run '^$' -fuzz "^${target}\$" -fuzztime 15s
           done
           go test ./internal/config -run '^$' -fuzz '^FuzzAddDevice$' -fuzztime 15s
+          go test ./internal/server -run '^$' -fuzz '^FuzzLaunchGameID$' -fuzztime 15s
       - name: Snapshot build
         if: steps.changed.outputs.build == 'true'
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0

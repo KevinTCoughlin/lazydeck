@@ -118,9 +118,14 @@ func TestEveryMethodSpeaksTheWireContract(t *testing.T) {
 		},
 		{
 			name:   "launch escapes both ids",
-			reply:  `{}`,
+			reply:  jobReply,
 			call:   func(c *Client) (any, error) { return c.Launch(ctx, "deck", "my game") },
 			method: "POST", path: "/v1/devices/deck/games/my%20game/launch",
+			check: func(t *testing.T, got any) {
+				if j := got.(Job); j.ID != "j1" || j.Status != "queued" {
+					t.Errorf("job = %+v", j)
+				}
+			},
 		},
 		{
 			name:   "stop",

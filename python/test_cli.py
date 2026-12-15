@@ -2,8 +2,15 @@ import argparse
 import contextlib
 import io
 import json
+import os
+import shutil
+import subprocess
+import sys
 import tempfile
+import threading
+import time
 import unittest
+import urllib.parse
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -248,6 +255,183 @@ class GameNameValidationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cli.cmd_delete(args)
         delete.assert_not_called()
+
+
+FIXTURE_UTILS = Path(__file__).resolve().parent / "testdata" / "steamos-devkit" / "devkit-utils"
+SESSION_TOKEN = "s3cret-session-token"
+
+
+class _Stream:
+    def __init__(self, data: bytes, exit_status: int):
+        self._data = data
+        self.channel = SimpleNamespace(recv_exit_status=lambda: exit_status)
+
+    def read(self) -> bytes:
+        return self._data
+
+
+class LocalSSH:
+    """Stands in for paramiko.SSHClient: runs each command with sh in a fake
+    device home, so the real vendored _simple_ssh and Valve's real
+    steam-devkit-rpc both run. Records every command it was given."""
+
+    def __init__(self, home: Path):
+        self.home = home
+        self.commands: list[str] = []
+        bindir = home.parent / "bin"
+        bindir.mkdir(exist_ok=True)
+        python3 = bindir / "python3"
+        if not python3.exists():
+            python3.symlink_to(sys.executable)
+        self.env = {
+            "HOME": str(home),
+            "PATH": f"{bindir}{os.pathsep}{os.environ.get('PATH', '')}",
+            "TMPDIR": str(home.parent / "tmp"),
+        }
+        (home.parent / "tmp").mkdir(exist_ok=True)
+
+    def exec_command(self, cmd):
+        self.commands.append(cmd)
+        proc = subprocess.run(
+            ["sh", "-c", cmd], env=self.env, capture_output=True, timeout=30, check=False
+        )
+        return None, _Stream(proc.stdout, proc.returncode), _Stream(proc.stderr, 0)
+
+
+class FakeSteam(threading.Thread):
+    """The Steam client's half of the devkit-1 protocol: read one command
+    from ~/.steam/steam.pipe, then answer through the response file it names
+    (devkit_utils.wait_on_file_response), or not at all."""
+
+    def __init__(self, home: Path, mode: str, error_text: str = ""):
+        super().__init__(daemon=True)
+        self.pipe = home / ".steam" / "steam.pipe"
+        self.mode = mode
+        self.error_text = error_text
+        self.command: str | None = None
+        self.query: dict[str, list[str]] = {}
+        self._stop_event = threading.Event()
+
+    def run(self):
+        while not self._stop_event.is_set():
+            if self.pipe.exists() and self.pipe.stat().st_size > 0:
+                self.command = self.pipe.read_text().strip()
+                break
+            time.sleep(0.02)
+        else:
+            return
+        prefix = f"devkit-1 steam://devkit-1/{SESSION_TOKEN}/"
+        assert self.command.startswith(prefix), self.command
+        verb, _, query = self.command[len(prefix) :].partition("?")
+        self.verb = verb
+        self.query = urllib.parse.parse_qs(query)
+        response = self.query["response"][0]
+        if self.mode == "success":
+            Path(response).write_text("")
+        elif self.mode == "error":
+            Path(response + ".error").write_text(self.error_text)
+        # "silent": never answer, so the script times out.
+
+    def stop(self):
+        self._stop_event.set()
+
+
+class LaunchTests(unittest.TestCase):
+    """cmd_launch against Valve's real steam-devkit-rpc (see
+    testdata/steamos-devkit/README.md), with only SSH and the closed Steam
+    client faked."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.home = self.tmp / "home"
+        steam = self.home / ".steam"
+        steam.mkdir(parents=True)
+        (steam / "steam.token").write_text(SESSION_TOKEN)
+        # validate_steam_client only needs a live pid; ours will do.
+        (steam / "steam.pid").write_text(str(os.getpid()))
+        shutil.copytree(FIXTURE_UTILS, self.home / "devkit-utils")
+        self.ssh = LocalSSH(self.home)
+
+    def launch(self, name: str, steam: FakeSteam | None = None):
+        if steam is not None:
+            steam.start()
+            self.addCleanup(steam.stop)
+        with (
+            mock.patch.object(cli.dk, "_open_ssh_for_args", return_value=self.ssh),
+            contextlib.redirect_stdout(io.StringIO()) as output,
+        ):
+            code = cli.main(["launch", "--machine", "steamdeck.local", f"--name={name}"])
+        if steam is not None:
+            steam.join(timeout=10)
+        return code, json.loads(output.getvalue())
+
+    def test_success(self):
+        steam = FakeSteam(self.home, "success")
+        code, payload = self.launch("Gridlock", steam)
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["data"]["launched"], "Gridlock")
+        self.assertEqual(steam.verb, "run-game/")
+        self.assertEqual(steam.query["gameid"], ["Gridlock"])
+
+    def test_error_response_is_script_error_with_steams_message(self):
+        steam = FakeSteam(self.home, "error", error_text="unknown game id Gridlock")
+        code, payload = self.launch("Gridlock", steam)
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["error_kind"], "script-error")
+        self.assertIn("refused to launch 'Gridlock'", payload["error"])
+        self.assertIn("unknown game id Gridlock", payload["error"])
+        self.assertNotIn(SESSION_TOKEN, payload["error"])
+
+    def test_timeout_is_script_error_even_though_the_script_exits_0(self):
+        steam = FakeSteam(self.home, "silent")
+        code, payload = self.launch("Gridlock", steam)
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["error_kind"], "script-error")
+        self.assertIn("did not answer run-game", payload["error"])
+        self.assertNotIn(SESSION_TOKEN, payload["error"])
+
+    def test_steam_not_running(self):
+        (self.home / ".steam" / "steam.pid").unlink()
+        code, payload = self.launch("Gridlock")
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["error_kind"], "script-error")
+        self.assertIn("Steam client is not running", payload["error"])
+
+    def test_missing_script_says_how_to_install_it(self):
+        shutil.rmtree(self.home / "devkit-utils")
+        code, payload = self.launch("Gridlock")
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["error_kind"], "script-error")
+        self.assertIn("steam-devkit-rpc is not on the device", payload["error"])
+        self.assertIn("SteamOS Devkit Client", payload["error"])
+        self.assertEqual(len(self.ssh.commands), 1, self.ssh.commands)
+
+    def test_odd_characters_reach_steam_intact_and_cannot_inject(self):
+        for name in ["Café Deluxe & Co", "it's $(touch pwned) `id`;", "a+b%20c?d"]:
+            with self.subTest(name=name):
+                steam = FakeSteam(self.home, "success")
+                code, payload = self.launch(name, steam)
+                self.assertEqual(code, 0, payload)
+                self.assertEqual(steam.query["gameid"], [name])
+                self.assertFalse((self.home / "pwned").exists())
+                self.assertFalse(Path("pwned").exists())
+                (self.home / ".steam" / "steam.pipe").unlink()
+
+    def test_rejected_names_never_reach_ssh(self):
+        for name in ["smoke-test", "-rf", "a=b", "bad\nname", "", "x" * 256]:
+            with self.subTest(name=name):
+                code, payload = self.launch(name)
+                self.assertEqual(code, 1)
+                self.assertEqual(payload["error_kind"], "invalid-input")
+        self.assertEqual(self.ssh.commands, [])
+
+    def test_parser_accepts_launch(self):
+        parsed = cli.build_parser().parse_args(
+            ["launch", "--machine", "deck", "--login", "deck", "--name", "Gridlock"]
+        )
+        self.assertIs(parsed.func, cli.cmd_launch)
+        self.assertEqual(parsed.name, "Gridlock")
 
 
 if __name__ == "__main__":

@@ -50,7 +50,7 @@ Restart Claude Desktop after changing the file; Electron apps often keep a
 tray process alive, so fully quit and relaunch instead of only closing the
 window. Keep the default read-only configuration while validating discovery
 and status queries. Add `--allow-mutations` only when you deliberately want
-an agent to pair, deploy, sync logs, cancel jobs, or call launch/stop:
+an agent to pair, deploy, sync logs, cancel jobs, or launch titles:
 
 ```json
 {
@@ -100,7 +100,8 @@ $ lazydeck mcp
 | `deploy` | `POST /v1/devices/{id}/deployments` (blocks up to 11 minutes polling the job to completion, then returns its final snapshot; if it times out first, the job id is still returned so `get_job` can keep polling it). Accepts an optional `argv` array setting the command-line the resulting Steam shortcut launches with; without it the shortcut has nothing to launch and the job fails once rsync finishes. **`game_id` must not contain `-`** — see caveat below. |
 | `sync_logs` | `POST /v1/devices/{id}/logs/sync` (same polling behavior, up to 3 minutes) |
 | `cancel_job` | `DELETE /v1/jobs/{id}` |
-| `launch_game` / `stop_game` | `POST /v1/devices/{id}/games/{gameId}/launch` / `.../stop` — currently always return `"unsupported"`; see [`docs/DEVICE_LAUNCH.md`](DEVICE_LAUNCH.md). |
+| `launch_game` | `POST /v1/devices/{id}/games/{gameId}/launch`: starts a deployed title through the device's Steam client (Valve's `steam-devkit-rpc run-game`) and polls the job for up to 70 seconds. The job succeeds when Steam accepts the request, not when the game exits; a refusal, a 5 s Steam timeout, Steam not running, or a missing `~/devkit-utils/steam-devkit-rpc` fails it with `script-error`. `game_id` follows `deploy`'s rule (no `-`). See [`docs/DEVICE_LAUNCH.md`](DEVICE_LAUNCH.md). |
+| `stop_game` | `POST /v1/devices/{id}/games/{gameId}/stop`: always returns `"unsupported"`, because the devkit protocol has no stop primitive. Stop titles from the device's Steam UI. |
 
 Mutating tools are opt-in on purpose: an LLM agent calling `deploy` or
 `pair_device` is a materially different trust model than a human clicking
@@ -122,7 +123,7 @@ operations:
 - "Discover Steam devkits on my LAN" should call `discover_devices` and make
   clear when a discovered device is not yet in `devices.toml`.
 - "What LazyDeck operations are supported?" should call `get_capabilities`
-  and report that remote launch/stop are currently unsupported.
+  and report that launch is supported and remote stop is not.
 
 For mutation-enabled sessions, use similarly explicit prompts and confirm the
 local paths and ids before letting the agent proceed, especially for `deploy`:
@@ -146,7 +147,9 @@ SteamOS telemetry and title data; `deploy` (with `argv` set) rsync'd files
 and successfully registered a launchable Steam shortcut end-to-end;
 `sync_logs` pulled real logs/minidumps down; and `launch_game`/`stop_game`
 correctly returned their by-design `"unsupported"` error against a real
-devkit. Pairing (`pair_device`) was exercised earlier against the same
+devkit. That was before `launch_game` was implemented; it has not yet been
+run against a real devkit (see [`docs/DEVICE_LAUNCH.md`](DEVICE_LAUNCH.md)'s
+validation status). Pairing (`pair_device`) was exercised earlier against the same
 device (a re-pair against an already-paired machine correctly reports the
 underlying `unreachable`/403 from the pairing script, since pairing isn't
 idempotent).

@@ -46,8 +46,8 @@ const (
 	ScopeDiscover Scope = "discover"
 	// ScopePair covers POST /v1/devices/{id}/pair.
 	ScopePair Scope = "pair"
-	// ScopeDeploy covers POST /v1/devices/{id}/deployments, and the
-	// launch/stop routes reserved next to it.
+	// ScopeDeploy covers POST /v1/devices/{id}/deployments, launching a
+	// deployed title, and the stop route reserved next to it (#103).
 	ScopeDeploy Scope = "deploy"
 	// ScopeLogsSync covers POST /v1/devices/{id}/logs/sync.
 	ScopeLogsSync Scope = "logs:sync"

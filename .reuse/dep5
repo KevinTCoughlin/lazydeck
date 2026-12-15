@@ -8,3 +8,8 @@ Files: python/vendor/*
 Copyright: Valve Corporation and Collabora Ltd.
 License: MIT
 Comment: Vendored from flibitijibibo/steamos-devkit; see python/vendor/LICENSE-steamos-devkit.
+
+Files: python/testdata/steamos-devkit/devkit-utils/*
+Copyright: Valve Corporation and Collabora Ltd.
+License: MIT
+Comment: Unmodified test fixtures from flibitijibibo/steamos-devkit; see python/testdata/steamos-devkit/README.md and python/vendor/LICENSE-steamos-devkit.

@@ -24,9 +24,13 @@ The window (**Window → LazyDeck**) covers:
 
 **Deliberate limitations:**
 
-- Launching/stopping a deployed title: this is intentionally unsupported by
-  the SteamOS devkit protocol; start or stop the title in the device's Steam
-  UI. See [`docs/DEVICE_LAUNCH.md`](../../docs/DEVICE_LAUNCH.md).
+- Launching a deployed title: `lazydeck serve` supports it
+  (`POST /v1/devices/{id}/games/{gameId}/launch`, `capabilities.launch`),
+  but this plugin has no Launch button yet. Use the TUI's `o` key or the
+  MCP `launch_game` tool, or start the title from the device's Steam UI.
+- Stopping a title: the SteamOS devkit protocol has no stop primitive, so
+  stop it in the device's Steam UI. See
+  [`docs/DEVICE_LAUNCH.md`](../../docs/DEVICE_LAUNCH.md).
 - Pairing a device discovered over mDNS that isn't already in
   `devices.toml` — `lazydeck serve` reads `devices.toml` once at startup,
   so add the device to the config and restart `lazydeck serve` first,
