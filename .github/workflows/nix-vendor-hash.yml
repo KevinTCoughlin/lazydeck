@@ -113,14 +113,14 @@ jobs:
 
       - name: Compute vendorHash
         id: hash
-        env:
-          # The flake build vendors whatever go.sum names. Do not leave a
-          # write token in that step.
-          GITHUB_TOKEN: ""
-          GH_TOKEN: ""
         run: |
           set -euo pipefail
-          scripts/update-nix-vendor-hash.sh
+          # Drop the write token for the build process only. A step env of
+          # GITHUB_TOKEN: "" removes that variable from later steps, so the
+          # push dies with "GITHUB_TOKEN: unbound variable" and the
+          # Dependabot PR keeps a stale vendorHash. The flake build vendors
+          # whatever go.sum names, so the token stays out of that process.
+          env -u GITHUB_TOKEN -u GH_TOKEN scripts/update-nix-vendor-hash.sh
           if git diff --quiet -- flake.nix; then
             echo "changed=false" >> "${GITHUB_OUTPUT}"
           else
@@ -131,12 +131,17 @@ jobs:
         id: push
         if: steps.hash.outputs.changed == 'true'
         env:
-          # The job's contents: write GITHUB_TOKEN. Actions does not export it
-          # to run steps on its own, and the push below reads it under set -u.
-          GITHUB_TOKEN: ${{ github.token }}
+          # github.token, under a name the push reads with set -u. The
+          # GITHUB_TOKEN env var was unbound on the Dependabot push after a
+          # step blanked it, so the computed hash never landed.
+          PUSH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.event.pull_request.head.ref }}
         run: |
           set -euo pipefail
+          if [[ -z "${PUSH_TOKEN}" ]]; then
+            echo "vendorHash push has no token" >&2
+            exit 1
+          fi
           names="$(git diff --name-only)"
           if [[ "${names}" != "flake.nix" ]]; then
             echo "vendorHash update touched unexpected files: ${names}" >&2
@@ -162,7 +167,7 @@ jobs:
             '  *Username*) printf "%s\\n" "x-access-token" ;;' \
             '  *) printf "%s\\n" "${PUSH_TOKEN}" ;;' \
             'esac' > "${askpass}"
-          PUSH_TOKEN="${GITHUB_TOKEN}" GIT_ASKPASS="${askpass}" GIT_TERMINAL_PROMPT=0 \
+          GIT_ASKPASS="${askpass}" GIT_TERMINAL_PROMPT=0 \
             git push origin "HEAD:${BRANCH}"
           rm -f "${askpass}"
           echo "sha=$(git rev-parse HEAD)" >> "${GITHUB_OUTPUT}"
