@@ -24,7 +24,7 @@
             pname = "lazydeck";
             inherit version;
             src = self;
-            vendorHash = "sha256-x5X+JLE9Wu6VueqeeyQZceIMMiuWMRSUt/rGaV069mc=";
+            vendorHash = "sha256-K0O/bntbREefkmegIbfoTXsH3IjtaYrTv3JjwXbZb3A=";
             env.CGO_ENABLED = 0;
             # CI runs the complete suite. The Go client cancellation test
             # requires process-group reaping that Nix's build sandbox cannot
