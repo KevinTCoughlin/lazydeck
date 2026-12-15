@@ -24,8 +24,9 @@ lint = [
 ]
 
 [tool.ty.src]
-# vendor/ is third-party code kept as-is, so it is resolved but not checked.
-exclude = ["vendor"]
+# vendor/ and testdata/steamos-devkit/ are third-party code kept as-is, so
+# they are not checked.
+exclude = ["vendor", "testdata"]
 
 [tool.ty.environment]
 # cli.py puts vendor/ on sys.path before importing devkit_client.
@@ -35,8 +36,9 @@ extra-paths = ["vendor"]
 target-version = "py310"
 line-length = 100
 # vendor/ is Valve/Collabora's third-party devkit_client, kept as-is
-# rather than reformatted to our style.
-extend-exclude = ["vendor"]
+# rather than reformatted to our style; testdata/ holds unmodified copies
+# of its on-device scripts.
+extend-exclude = ["vendor", "testdata"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP"]

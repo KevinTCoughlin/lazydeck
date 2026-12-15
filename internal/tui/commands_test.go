@@ -142,6 +142,28 @@ func TestCommandConstructorsRunTheBridge(t *testing.T) {
 			},
 		},
 		{
+			name:     "launch",
+			cmd:      func(c *client.Client) tea.Cmd { return launchCmd(ctx, c, 0, 10, dev, "Game_1") },
+			wantArgv: "launch --machine 192.0.2.10 --name Game_1 --login deck",
+			check: func(t *testing.T, msg tea.Msg) {
+				if got := msg.(actionDoneMsg); got.action != "launch Game_1" || got.err != nil || got.opID != 10 {
+					t.Errorf("actionDoneMsg = %+v", got)
+				}
+			},
+		},
+		{
+			name:     "launch refused",
+			replies:  map[string]string{"launch": `{"ok":false,"error":"the Steam client refused to launch 'Game_1': no such game","error_kind":"script-error"}`},
+			cmd:      func(c *client.Client) tea.Cmd { return launchCmd(ctx, c, 0, 11, dev, "Game_1") },
+			wantArgv: "launch --machine 192.0.2.10 --name Game_1 --login deck",
+			check: func(t *testing.T, msg tea.Msg) {
+				var cliErr *client.CLIError
+				if got := msg.(actionDoneMsg); !errors.As(got.err, &cliErr) || cliErr.Kind != "script-error" {
+					t.Errorf("actionDoneMsg.err = %v, want a script-error CLIError", got.err)
+				}
+			},
+		},
+		{
 			name:     "sync-logs failure",
 			replies:  map[string]string{"sync-logs": `{"ok":false,"error":"rsync died"}`},
 			cmd:      func(c *client.Client) tea.Cmd { return syncLogsCmd(ctx, c, 0, 5, dev, "Game_1", "/tmp/logs") },
@@ -284,6 +306,47 @@ func TestSyncLogsPromptFlow(t *testing.T) {
 	m.Shutdown()
 }
 
+// TestLaunchPromptFlow covers 'o': one gameid prompt, then the launch
+// command for the cursor's device.
+func TestLaunchPromptFlow(t *testing.T) {
+	uv := newScriptedUV(t, nil)
+	m := modelWith(uv.cli, config.Device{Name: "deck", Machine: "192.0.2.10"})
+	m = sendKey(m, "o")
+	if m.step != promptLaunchName {
+		t.Fatalf("step = %v after 'o', want promptLaunchName", m.step)
+	}
+	if !strings.Contains(m.View(), "gameid to launch") {
+		t.Error("footer should show the launch prompt")
+	}
+	m, cmd := typeAndEnterCmd(t, m, "Game_1")
+	if m.step != promptNone || cmd == nil || !m.devices[0].busy {
+		t.Fatalf("enter should close the prompt and start a launch")
+	}
+	if !slices.Contains(m.log, "launching Game_1 on deck ...") {
+		t.Errorf("log = %q, want a launching line", m.log)
+	}
+	updated, refresh := m.Update(cmd())
+	m = updated.(Model)
+	if refresh != nil {
+		refresh()
+	}
+	if got := uv.calls(t); len(got) == 0 || got[0] != "launch --machine 192.0.2.10 --name Game_1" {
+		t.Errorf("cli.py calls = %q", got)
+	}
+	if !slices.Contains(m.log, "deck: launch Game_1 OK") {
+		t.Errorf("log = %q, want launch OK", m.log)
+	}
+	m.Shutdown()
+}
+
+// TestLaunchKeyIsReserved: a custom command bound to 'o' must not shadow
+// the built-in launch.
+func TestLaunchKeyIsReserved(t *testing.T) {
+	if !reservedKeys["o"] {
+		t.Fatal("'o' (launch) should be a reserved key")
+	}
+}
+
 func typeAndEnterCmd(t *testing.T, m Model, value string) (Model, tea.Cmd) {
 	t.Helper()
 	for _, r := range value {
@@ -308,6 +371,9 @@ func TestBatchPromptsSkipBusyDevices(t *testing.T) {
 	}{
 		{"l", "b is busy; skipping sync-logs", func(t *testing.T, m Model) Model {
 			return typeAndEnter(t, typeAndEnter(t, m, "g"), "/tmp/logs")
+		}},
+		{"o", "b is busy; skipping launch", func(t *testing.T, m Model) Model {
+			return typeAndEnter(t, m, "g")
 		}},
 		{"x", "b is busy; skipping delete", func(t *testing.T, m Model) Model {
 			m = typeAndEnter(t, m, "g")
@@ -339,7 +405,7 @@ func TestBatchPromptsSkipBusyDevices(t *testing.T) {
 // fleet, rather than indexing past the end.
 func TestKeysWithNoDevicesAreNoOps(t *testing.T) {
 	m := newTestModel(t, 0)
-	for _, key := range []string{"s", "r", " ", "d", "l", "x", "g"} {
+	for _, key := range []string{"s", "r", " ", "d", "o", "l", "x", "g"} {
 		updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)})
 		got := updated.(Model)
 		if cmd != nil || got.step != promptNone || len(got.log) != 0 {

@@ -110,8 +110,8 @@ func TestEveryToolHitsItsRoute(t *testing.T) {
 			reply: `{"paired":true}`, wantInText: `"paired": true`},
 		{tool: "cancel_job", args: map[string]any{"job_id": "job-1"}, route: "DELETE /v1/jobs/job-1",
 			reply: `{"job":{"id":"job-1","status":"cancelled"}}`, wantInText: `"cancelled"`},
-		{tool: "launch_game", args: map[string]any{"device_id": "deck", "game_id": "my game"},
-			route: "POST /v1/devices/deck/games/my%20game/launch", reply: `{"ok":true}`, wantInText: `"ok": true`},
+		{tool: "launch_game", args: map[string]any{"device_id": "deck 1", "game_id": "Grid.lock_2"},
+			route: "POST /v1/devices/deck%201/games/Grid.lock_2/launch", reply: succeededJob, wantInText: `"succeeded"`},
 		{tool: "stop_game", args: map[string]any{"device_id": "deck", "game_id": "g"},
 			route: "POST /v1/devices/deck/games/g/stop", reply: `{"ok":true}`, wantInText: `"ok": true`},
 		{tool: "sync_logs", args: map[string]any{"device_id": "deck 1", "directory": "/tmp/logs"},
@@ -122,7 +122,7 @@ func TestEveryToolHitsItsRoute(t *testing.T) {
 		t.Run(tc.tool, func(t *testing.T) {
 			rs := &routeServer{routes: map[string]string{
 				tc.route: tc.reply,
-				// deploy/sync_logs poll the job once after the POST.
+				// deploy/sync_logs/launch_game poll the job once after the POST.
 				"GET /v1/jobs/job-1": succeededJob,
 			}}
 			ts := httptest.NewServer(rs.handler(t))

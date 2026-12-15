@@ -7,10 +7,10 @@
 //
 // Scope of this slice: health, capabilities, device discovery/pairing/
 // status/games, asynchronous deploy and log-sync jobs with SSE progress and
-// cancellation. Launch/stop are deliberately not implemented yet — see
-// handleLaunch/handleStop — because python/cli.py has no launch/stop
-// primitive to call; capabilities reports them as unsupported rather than
-// guessing at a shape before a real backend exists.
+// cancellation, and launching a deployed title as a short job through
+// Valve's steam-devkit-rpc run-game. Stop is deliberately not implemented
+// (see handleStop): the devkit protocol has no stop primitive, so
+// capabilities reports it as unsupported rather than guessing.
 //
 // `serve --listen` (issue #48) adds an opt-in second listener for other
 // machines on a trusted network. It accepts API keys only and refuses to
@@ -49,6 +49,7 @@ type devkitClient interface {
 	ListGames(ctx context.Context, machine, login string) ([]any, error)
 	Deploy(ctx context.Context, machine, login, gameID, directory string, deleteExtraneous bool, argv []string) error
 	SyncLogs(ctx context.Context, machine, login, gameID, directory string) error
+	Launch(ctx context.Context, machine, login, gameID string) error
 }
 
 // APIVersion is the contract version advertised by /v1/health and

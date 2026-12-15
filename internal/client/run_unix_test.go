@@ -122,6 +122,18 @@ func TestCommandsBuildExactArgv(t *testing.T) {
 			want:  []string{"delete", "--machine", "deck.local", "--name", "game", "--login", "deck"},
 		},
 		{
+			name:  "launch",
+			reply: `{"ok":true,"data":{"launched":"game","response":""}}`,
+			call:  func(c *Client) error { return c.Launch(ctx, "deck.local", "deck", "game") },
+			want:  []string{"launch", "--machine", "deck.local", "--name", "game", "--login", "deck"},
+		},
+		{
+			name:  "launch without login",
+			reply: okNull,
+			call:  func(c *Client) error { return c.Launch(ctx, "deck.local", "", "game") },
+			want:  []string{"launch", "--machine", "deck.local", "--name", "game"},
+		},
+		{
 			name:  "sync logs",
 			reply: okNull,
 			call:  func(c *Client) error { return c.SyncLogs(ctx, "deck.local", "", "game", "/logs") },

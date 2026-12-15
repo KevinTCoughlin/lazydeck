@@ -382,6 +382,19 @@ func (c *Client) Deploy(ctx context.Context, machine, login, gameID, directory s
 	return err
 }
 
+// Launch asks the devkit's Steam client to start a deployed title, through
+// Valve's on-device steam-devkit-rpc run-game (see python/cli.py's
+// cmd_launch and docs/DEVICE_LAUNCH.md). It returns once Steam has accepted
+// or refused the request, not when the title exits.
+func (c *Client) Launch(ctx context.Context, machine, login, gameID string) error {
+	args := []string{"launch", "--machine", machine, "--name", gameID}
+	if login != "" {
+		args = append(args, "--login", login)
+	}
+	_, err := c.run(ctx, args...)
+	return err
+}
+
 // localDir resolves a relative local directory against this process's
 // working directory. run starts cli.py in PythonDir, so passing "./build"
 // through unchanged would deploy (or sync logs into) a path inside the

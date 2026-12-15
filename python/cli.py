@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import shlex
 import sys
 import time
 from pathlib import Path
@@ -162,22 +163,30 @@ def cmd_list_games(args: argparse.Namespace) -> None:
     emit(True, games)
 
 
-def cmd_deploy(args: argparse.Namespace) -> None:
-    name = validate_game_name(args.name)
+def reject_dash(name: str, operation: str) -> str:
+    """Reject a '-' anywhere in a title name for deploy and launch.
+
+    Real-hardware testing found that a '-' anywhere in the name (not just a
+    leading one, which validate_game_name already rejects) makes the remote
+    Steam client's steam-client-create-shortcut protocol reject
+    registration with a generic "missing/invalid arguments" error. That
+    script is part of Valve's own on-device devkit-utils (not vendored
+    here), so it can't be patched. launch hands the same name to the same
+    Steam client, and a title with a '-' can't have been deployed by
+    lazydeck anyway, so it is held to the same rule. list/delete/sync-logs
+    don't reach the Steam client and keep allowing '-'. See
+    docs/DEVICE_LAUNCH.md's "Known caveat" section."""
     if "-" in name:
-        # Real-hardware testing found that a '-' anywhere in the name (not
-        # just a leading one, which validate_game_name already rejects)
-        # makes the remote Steam client's steam-client-create-shortcut
-        # protocol reject registration with a generic "missing/invalid
-        # arguments" error. That script is part of Valve's own on-device
-        # devkit-utils (not vendored here), so it can't be patched; list/
-        # delete/sync-logs don't hit that step and keep allowing '-'. See
-        # docs/DEVICE_LAUNCH.md's "Known caveat" section.
         raise ValueError(
-            "game name must not contain '-' for deploy: the remote Steam "
+            f"game name must not contain '-' for {operation}: the remote Steam "
             "client's shortcut-registration protocol rejects it with a "
             "generic 'missing/invalid arguments' error (see docs/DEVICE_LAUNCH.md)"
         )
+    return name
+
+
+def cmd_deploy(args: argparse.Namespace) -> None:
+    name = reject_dash(validate_game_name(args.name), "deploy")
     directory = Path(args.directory).expanduser()
     if not directory.is_dir():
         raise ValueError(f"--directory {args.directory!r} does not exist or is not a directory")
@@ -201,6 +210,89 @@ def cmd_deploy(args: argparse.Namespace) -> None:
     ns.cancel_signal = NullSignal()
     dk.new_or_ensure_game(ns)
     emit(True, {"deployed": args.name, "directory": str(directory)})
+
+
+# Valve's generic Steam-client RPC wrapper on the device (added to
+# devkit-utils in 2022). It writes `devkit-1 steam://devkit-1/<token>/<verb>`
+# to ~/.steam/steam.pipe and waits for Steam's response file. Valve's own
+# client launches a title with exactly this command (devkit_client.run_game,
+# v0.20250915.0+); our vendored devkit_client predates it, so cmd_launch
+# issues it directly. See docs/DEVICE_LAUNCH.md.
+STEAM_DEVKIT_RPC = "~/devkit-utils/steam-devkit-rpc"
+
+
+class LaunchError(RuntimeError):
+    """A launch the device answered but did not carry out. classify_error
+    maps it, like any RuntimeError, to "script-error"."""
+
+
+def _rpc_log_lines(err_text: str) -> set[str]:
+    # steam-devkit-rpc logs one bare word on stderr for its outcome:
+    # "success", "failed" or "timeout". stderr also carries the pipe command,
+    # which includes the Steam session token, so it is only ever matched
+    # here and never copied into an error message.
+    return {line.strip() for line in err_text.splitlines()}
+
+
+def cmd_launch(args: argparse.Namespace) -> None:
+    """Ask the device's Steam client to start a deployed title.
+
+    Runs `python3 ~/devkit-utils/steam-devkit-rpc run-game gameid=<name>`
+    over SSH, which is what Valve's devkit client runs for its Start button.
+    The script reports through its exit status and stderr rather than JSON:
+
+    - Steam answered with a response file: exit 0, "success" on stderr.
+    - Steam answered with a `.error` file: exit 255, "failed" on stderr,
+      the error text on stdout.
+    - Steam didn't answer within the script's 5 s wait: "timeout" on stderr
+      and (in the 2022 script) exit 0 anyway, so exit 0 alone is not success.
+    - Steam isn't running (no live ~/.steam/steam.pid): exit 255 with a
+      SteamClientNotRunningException on stderr.
+    """
+    name = reject_dash(validate_game_name(args.name), "launch")
+    if "=" in name:
+        # steam-devkit-rpc splits each key=value argument on every '=' and
+        # crashes on a value that contains one.
+        raise ValueError("game name must not contain '=' for launch")
+
+    ns = _machine_args(args.machine, args.login)
+    ssh = dk._open_ssh_for_args(ns)
+
+    _, _, missing = dk._simple_ssh(ssh, f"test -f {STEAM_DEVKIT_RPC}", silent=True)
+    if missing != 0:
+        raise LaunchError(
+            f"{STEAM_DEVKIT_RPC} is not on the device, so it cannot launch titles. "
+            "Valve's SteamOS Devkit Client installs and updates ~/devkit-utils "
+            "whenever it connects: connect to this device with a current version "
+            "of it once, then retry."
+        )
+
+    # shlex.quote keeps the name one argument to the remote shell; the
+    # script itself URL-encodes it into the steam:// command.
+    out_text, err_text, exit_status = dk._simple_ssh(
+        ssh,
+        f"python3 {STEAM_DEVKIT_RPC} run-game {shlex.quote('gameid=' + name)}",
+        silent=True,
+    )
+    lines = _rpc_log_lines(err_text)
+    if "timeout" in lines:
+        raise LaunchError(
+            f"the Steam client did not answer run-game for {name!r} within 5 s. "
+            "Check that the device is in Game Mode with Steam running, that "
+            "the title is deployed, and that this SteamOS's Steam client "
+            "supports run-game."
+        )
+    if exit_status == 0:
+        emit(True, {"launched": name, "response": out_text.strip()})
+        return
+    if "failed" in lines:
+        detail = out_text.strip() or "no details"
+        raise LaunchError(f"the Steam client refused to launch {name!r}: {detail}")
+    if any("SteamClientNotRunningException" in line for line in lines):
+        raise LaunchError(
+            "the Steam client is not running on the device; start Steam (Game Mode) on it and retry"
+        )
+    raise LaunchError(f"steam-devkit-rpc run-game failed on the device (exit status {exit_status})")
 
 
 def cmd_delete(args: argparse.Namespace) -> None:
@@ -302,6 +394,9 @@ def build_parser() -> argparse.ArgumentParser:
             "any argv entry starting with '-'."
         ),
     )
+
+    sp = add("launch", cmd_launch)
+    sp.add_argument("--name", required=True, help="gameid / shortcut name of a deployed title")
 
     sp = add("delete", cmd_delete)
     sp.add_argument("--name", required=True)

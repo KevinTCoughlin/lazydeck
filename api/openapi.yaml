@@ -14,12 +14,13 @@ info:
     internal/server implements it. Routes not described here (e.g. a future
     /v2) are out of scope for this file.
 
-    launch and stop are included below as routes (POST
-    /v1/devices/{deviceId}/games/{gameId}/launch and .../stop), so their URL
-    shape is stable, but both always return 501 with error kind
-    "unsupported" by design: the supported SteamOS devkit protocol has no
-    remote launch/stop primitive. Start and stop titles in the device's Steam
-    UI. Check GET /v1/capabilities before calling them.
+    POST /v1/devices/{deviceId}/games/{gameId}/launch starts a deployed
+    title as a short async job through Valve's on-device steam-devkit-rpc
+    run-game, the same path Valve's devkit client uses. .../stop is a route
+    so its URL shape is stable, but it always returns 501 with error kind
+    "unsupported" by design: the SteamOS devkit protocol has no remote stop
+    primitive, so stop titles in the device's Steam UI. Check GET
+    /v1/capabilities before calling either (see docs/DEVICE_LAUNCH.md).
 servers:
   - url: http://127.0.0.1:{port}
     description: >-
@@ -326,18 +327,56 @@ paths:
 
   /v1/devices/{deviceId}/games/{gameId}/launch:
     post:
-      summary: Launch a deployed title. Not implemented in this version — see capabilities.launch.
+      summary: Launch a deployed title through the device's Steam client, as an async job.
+      description: >-
+        No request body. Runs Valve's on-device
+        `~/devkit-utils/steam-devkit-rpc run-game gameid=<gameId>` over SSH.
+        The job succeeds once the Steam client accepts the request, not when
+        the title exits, and normally finishes within seconds. It fails with
+        kind `script-error` when the Steam client refuses the request (its
+        `.error` response is in the message), does not answer within the
+        script's 5 s wait, is not running, or when the device has no
+        ~/devkit-utils/steam-devkit-rpc (Valve's devkit client installs it).
+        The device must be in Game Mode with Steam running. Needs the
+        `deploy` scope, and shares the device's one-job-at-a-time slot with
+        deploy and log sync.
       operationId: launchGame
       parameters:
         - $ref: "#/components/parameters/DeviceId"
-        - $ref: "#/components/parameters/GameId"
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9][A-Za-z0-9._]{0,127}$'
+          description: >-
+            The game_id the title was deployed as. Same rule as the
+            deployments endpoint's game_id: '-' is rejected (400
+            invalid-input), see docs/DEVICE_LAUNCH.md.
       responses:
-        "501":
-          $ref: "#/components/responses/Unsupported"
+        "202":
+          description: Launch accepted and queued.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job:
+                    $ref: "#/components/schemas/Job"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DeviceBusy"
 
   /v1/devices/{deviceId}/games/{gameId}/stop:
     post:
-      summary: Stop a running title. Not implemented in this version — see capabilities.stop.
+      summary: Stop a running title. Always 501 unsupported — the devkit protocol has no stop primitive; see capabilities.stop.
       operationId: stopGame
       parameters:
         - $ref: "#/components/parameters/DeviceId"
@@ -425,8 +464,8 @@ components:
         `lazydeck serve` writes on startup (every scope), or a long-lived
         API key from `lazydeck api-key create` (issue #50), which grants
         only its scopes: `read` (every GET except /v1/health), `discover`,
-        `pair`, `deploy` (deployments, and the reserved launch/stop
-        routes), `logs:sync`, and `jobs:cancel` (only jobs the same key
+        `pair`, `deploy` (deployments, launch, and the reserved stop
+        route), `logs:sync`, and `jobs:cancel` (only jobs the same key
         started). Any valid credential may call /v1/health. A credential
         without the route's scope gets 403 with kind `forbidden`. An API key
         created with `--devices` is limited to those device ids: any other
@@ -468,7 +507,8 @@ components:
           additionalProperties: { type: boolean }
           description: >-
             Keys today: discover, pair, status, games, deploy, logs_sync,
-            launch, stop. launch and stop are always false in this version.
+            launch, stop. launch is true; stop is always false in this
+            version.
     Device:
       type: object
       properties:
@@ -506,7 +546,7 @@ components:
       properties:
         id: { type: string }
         device_id: { type: string }
-        operation: { type: string, enum: [deploy, logs-sync] }
+        operation: { type: string, enum: [deploy, logs-sync, launch] }
         status:
           $ref: "#/components/schemas/JobStatus"
         created_at: { type: string, format: date-time }

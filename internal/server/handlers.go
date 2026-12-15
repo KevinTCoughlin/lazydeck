@@ -24,6 +24,9 @@ import (
 const (
 	deployTimeout   = 10 * time.Minute
 	logsSyncTimeout = 2 * time.Minute
+	// launchTimeout covers uv startup, the SSH connection and
+	// steam-devkit-rpc's own 5 s wait for the Steam client's answer.
+	launchTimeout = 1 * time.Minute
 )
 
 // maxDiscoverTimeoutSeconds bounds a caller-supplied discover timeout so a
@@ -37,10 +40,11 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 }
 
 // capabilities tells a client what this server can do without it having to
-// probe individual endpoints and infer support from a 404/501. launch and
-// stop are intentionally hardcoded false: Valve's supported devkit protocol
-// registers deployed titles but has no remote launch/stop primitive. Players
-// start a title from the device's Steam UI. See docs/DEVICE_LAUNCH.md.
+// probe individual endpoints and infer support from a 404/501. launch goes
+// through Valve's own steam-devkit-rpc run-game, the path Valve's devkit
+// client uses for its Start button. stop is intentionally hardcoded false:
+// the devkit protocol has no stop primitive, so players stop a title from the
+// device's Steam UI. See docs/DEVICE_LAUNCH.md.
 type capabilitiesResponse struct {
 	APIVersion string          `json:"api_version"`
 	Operations map[string]bool `json:"operations"`
@@ -56,7 +60,7 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 			"games":     true,
 			"deploy":    true,
 			"logs_sync": true,
-			"launch":    false,
+			"launch":    true,
 			"stop":      false,
 		},
 	})
@@ -161,24 +165,26 @@ func validateGameID(id string) error {
 }
 
 // validateDeployGameID applies validateGameID's rules plus one more that's
-// specific to deploy: real-hardware testing found that a '-' *anywhere* in
-// game_id (not just a leading one, which validateGameID already rejects)
-// makes the remote Steam client reject shortcut registration with a
-// generic "missing/invalid arguments" error. That happens in
-// steam-client-create-shortcut, part of Valve's own on-device devkit-utils
-// (not vendored in this repo, so it can't be patched here) — see
-// docs/DEVICE_LAUNCH.md's "Known caveat" section for how this was
+// specific to deploy and launch: real-hardware testing found that a '-'
+// *anywhere* in game_id (not just a leading one, which validateGameID
+// already rejects) makes the remote Steam client reject shortcut
+// registration with a generic "missing/invalid arguments" error. That
+// happens in steam-client-create-shortcut, part of Valve's own on-device
+// devkit-utils (not vendored in this repo, so it can't be patched here) —
+// see docs/DEVICE_LAUNCH.md's "Known caveat" section for how this was
 // diagnosed. list-games/delete/sync-logs don't go through that
-// shortcut-creation step, so they keep allowing '-' via validateGameID;
-// only deploy needs the stricter check. Other punctuation crosses the same
-// unescaped remote query string but hasn't been confirmed to fail against
-// real hardware, so it isn't rejected here without evidence.
+// shortcut-creation step, so they keep allowing '-' via validateGameID.
+// launch hands the same name to the same Steam client, and a title with a
+// '-' can't have been deployed through this API, so it uses this check
+// too. Other punctuation crosses the same unescaped remote query string but
+// hasn't been confirmed to fail against real hardware, so it isn't rejected
+// here without evidence.
 func validateDeployGameID(id string) error {
 	if err := validateGameID(id); err != nil {
 		return err
 	}
 	if strings.Contains(id, "-") {
-		return errors.New("game_id must not contain '-' for deploy: the remote Steam client's shortcut-registration protocol rejects it with a generic \"missing/invalid arguments\" error (see docs/DEVICE_LAUNCH.md)")
+		return errors.New("game_id must not contain '-' for deploy or launch: the remote Steam client's shortcut-registration protocol rejects it with a generic \"missing/invalid arguments\" error (see docs/DEVICE_LAUNCH.md)")
 	}
 	return nil
 }
@@ -283,14 +289,42 @@ func (s *Server) handleLogsSync(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, map[string]any{"job": job.Snapshot()})
 }
 
-// handleLaunch and handleStop are capability-gated stubs: /v1/capabilities
-// reports launch/stop as unsupported (see handleCapabilities), and these
-// return the same "unsupported" error rather than a generic 404. This is an
-// intentional supported-surface boundary, not an unimplemented client call.
+// handleLaunch starts a deployed title as a short job: python/cli.py's
+// cmd_launch runs Valve's steam-devkit-rpc run-game on the device, which
+// returns once the Steam client accepts or refuses the request (or after
+// its 5 s wait), so the job finishes then, not when the title exits. The
+// request has no body; the title is the {gameID} path segment.
 func (s *Server) handleLaunch(w http.ResponseWriter, r *http.Request) {
-	writeErrorStatus(w, http.StatusNotImplemented, "unsupported", "remote launch is not supported by the SteamOS devkit protocol; start the title from the device's Steam UI")
+	d, ok := s.deviceOr404(w, r)
+	if !ok {
+		return
+	}
+	gameID := r.PathValue("gameID")
+	if err := validateDeployGameID(gameID); err != nil {
+		writeError(w, "invalid-input", err.Error())
+		return
+	}
+
+	annotateAudit(r, func(e *audit.Entry) { e.GameID = gameID })
+	job, err := s.jobs.SubmitAs(principalFrom(r.Context()).jobActor(), d.Name, "launch", func(ctx context.Context, report func(string)) error {
+		ctx, cancel := context.WithTimeout(ctx, launchTimeout)
+		defer cancel()
+		report("launching " + gameID + " on " + d.Name)
+		return s.client.Launch(ctx, d.Machine, d.Login, gameID)
+	})
+	if err != nil {
+		writeSubmitError(w, err)
+		return
+	}
+	annotateAudit(r, func(e *audit.Entry) { e.JobID = job.ID })
+	writeJSON(w, http.StatusAccepted, map[string]any{"job": job.Snapshot()})
 }
 
+// handleStop is a capability-gated stub: /v1/capabilities reports stop as
+// unsupported (see handleCapabilities), and this returns the same
+// "unsupported" error rather than a generic 404. Valve's devkit protocol
+// has no stop verb, and killing processes over SSH could hit the wrong one,
+// so this is an intentional supported-surface boundary.
 func (s *Server) handleStop(w http.ResponseWriter, r *http.Request) {
 	writeErrorStatus(w, http.StatusNotImplemented, "unsupported", "remote stop is not supported by the SteamOS devkit protocol; stop the title from the device's Steam UI")
 }

@@ -30,10 +30,14 @@ type fakeClient struct {
 	deployErr      error
 	deployDelay    time.Duration
 	syncLogsErr    error
+	launchErr      error
 
 	deployCalls int
 	lastArgv    []string
+	launches    []launchCall
 }
+
+type launchCall struct{ machine, login, gameID string }
 
 func (f *fakeClient) Discover(ctx context.Context, timeout time.Duration) ([]client.DiscoveredDevice, error) {
 	return f.discoverResult, f.discoverErr
@@ -66,6 +70,19 @@ func (f *fakeClient) Deploy(ctx context.Context, machine, login, gameID, directo
 
 func (f *fakeClient) SyncLogs(ctx context.Context, machine, login, gameID, directory string) error {
 	return f.syncLogsErr
+}
+
+func (f *fakeClient) Launch(ctx context.Context, machine, login, gameID string) error {
+	f.mu.Lock()
+	f.launches = append(f.launches, launchCall{machine, login, gameID})
+	f.mu.Unlock()
+	return f.launchErr
+}
+
+func (f *fakeClient) launchCalls() []launchCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]launchCall(nil), f.launches...)
 }
 
 const testToken = "test-token"
@@ -131,14 +148,14 @@ func TestHealthRequiresAuth(t *testing.T) {
 	}
 }
 
-func TestCapabilitiesReportsLaunchStopUnsupported(t *testing.T) {
+func TestCapabilitiesReportsLaunchSupportedStopUnsupported(t *testing.T) {
 	_, ts := newTestServer(&fakeClient{})
 	defer ts.Close()
 
 	resp := doRequest(t, ts, "GET", "/v1/capabilities", nil, testToken)
 	body := decodeBody[capabilitiesResponse](t, resp)
-	if body.Operations["launch"] || body.Operations["stop"] {
-		t.Fatalf("capabilities = %#v, want launch and stop false", body.Operations)
+	if !body.Operations["launch"] || body.Operations["stop"] {
+		t.Fatalf("capabilities = %#v, want launch true and stop false", body.Operations)
 	}
 	if !body.Operations["deploy"] {
 		t.Fatalf("capabilities = %#v, want deploy true", body.Operations)
@@ -294,18 +311,21 @@ func TestSecondDeployToSameDeviceIsBusy(t *testing.T) {
 	}
 }
 
-func TestLaunchAndStopAreNotImplemented(t *testing.T) {
-	_, ts := newTestServer(&fakeClient{}, config.Device{Name: "deck-1", Machine: "steamdeck.local"})
+func TestStopIsNotImplemented(t *testing.T) {
+	fc := &fakeClient{}
+	_, ts := newTestServer(fc, config.Device{Name: "deck-1", Machine: "steamdeck.local"})
 	defer ts.Close()
 
-	for _, path := range []string{
-		"/v1/devices/deck-1/games/mygame/launch",
-		"/v1/devices/deck-1/games/mygame/stop",
-	} {
-		resp := doRequest(t, ts, "POST", path, nil, testToken)
-		if resp.StatusCode != http.StatusNotImplemented {
-			t.Fatalf("%s status = %d, want 501", path, resp.StatusCode)
-		}
+	resp := doRequest(t, ts, "POST", "/v1/devices/deck-1/games/mygame/stop", nil, testToken)
+	body := decodeBody[errorEnvelope](t, resp)
+	if resp.StatusCode != http.StatusNotImplemented || body.Error.Kind != "unsupported" {
+		t.Fatalf("stop = %d %+v, want 501 unsupported", resp.StatusCode, body)
+	}
+	if !strings.Contains(body.Error.Message, "Steam UI") {
+		t.Errorf("stop message %q should point at the device's Steam UI", body.Error.Message)
+	}
+	if calls := fc.launchCalls(); len(calls) != 0 {
+		t.Fatalf("stop reached the devkit client: %+v", calls)
 	}
 }
 

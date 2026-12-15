@@ -267,22 +267,25 @@ func (c *Client) SyncLogs(ctx context.Context, deviceID, gameID, directory strin
 	return out.Job, nil
 }
 
-// Launch calls POST /v1/devices/{id}/games/{gameID}/launch. The API
-// currently always returns 501 "unsupported" for this route (see
-// internal/server/handlers.go); this method exists so the MCP tool surface
-// has a stable place to wire it up once/if that changes, without another
-// round of API-shape design.
-func (c *Client) Launch(ctx context.Context, deviceID, gameID string) (map[string]any, error) {
-	var out map[string]any
+// Launch calls POST /v1/devices/{id}/games/{gameID}/launch, returning the
+// accepted job snapshot the same way Deploy does. The job finishes once the
+// device's Steam client accepts or refuses the request, not when the title
+// exits. gameID follows Deploy's rules ('-' is rejected).
+func (c *Client) Launch(ctx context.Context, deviceID, gameID string) (Job, error) {
+	var out struct {
+		Job Job `json:"job"`
+	}
 	path := fmt.Sprintf("/v1/devices/%s/games/%s/launch", url.PathEscape(deviceID), url.PathEscape(gameID))
 	if err := c.do(ctx, http.MethodPost, path, nil, &out); err != nil {
-		return nil, err
+		return Job{}, err
 	}
-	return out, nil
+	return out.Job, nil
 }
 
-// Stop calls POST /v1/devices/{id}/games/{gameID}/stop. See Launch's
-// doc comment: currently always 501.
+// Stop calls POST /v1/devices/{id}/games/{gameID}/stop. The API always
+// answers 501 "unsupported": the SteamOS devkit protocol has no stop
+// primitive (see docs/DEVICE_LAUNCH.md). It exists so stop_game reports
+// that to an agent in the API's own words.
 func (c *Client) Stop(ctx context.Context, deviceID, gameID string) (map[string]any, error) {
 	var out map[string]any
 	path := fmt.Sprintf("/v1/devices/%s/games/%s/stop", url.PathEscape(deviceID), url.PathEscape(gameID))

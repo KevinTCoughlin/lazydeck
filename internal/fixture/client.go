@@ -1,7 +1,7 @@
 // Package fixture implements a fake internal/client.Client for engine
 // integration testing (Godot, Unity) and container-based CI, so those
 // suites can exercise the full `lazydeck serve` HTTP+SSE surface --
-// connect, list, discover, pair, deploy, poll, cancel, log-sync -- without
+// connect, list, discover, pair, deploy, launch, poll, cancel, log-sync -- without
 // installing uv/Python, spawning SSH/rsync, or having access to real Steam
 // Deck/Steam Machine hardware. It implements the same method set
 // internal/server's devkitClient interface expects, so `lazydeck serve
@@ -58,6 +58,10 @@ type Client struct {
 	// SyncLogsDelay/SyncLogsErr mirror DeployDelay/DeployErr for SyncLogs.
 	SyncLogsDelay time.Duration
 	SyncLogsErr   error
+
+	// LaunchDelay/LaunchErr mirror DeployDelay/DeployErr for Launch.
+	LaunchDelay time.Duration
+	LaunchErr   error
 }
 
 // Discover returns the configured DiscoverResult/DiscoverErr, ignoring
@@ -99,6 +103,12 @@ func (c *Client) SyncLogs(ctx context.Context, _, _, _, _ string) error {
 	return sleep(ctx, c.SyncLogsDelay, c.SyncLogsErr)
 }
 
+// Launch mirrors Deploy's delay/cancellation/error behavior for launching
+// a deployed title.
+func (c *Client) Launch(ctx context.Context, _, _, _ string) error {
+	return sleep(ctx, c.LaunchDelay, c.LaunchErr)
+}
+
 // sleep waits for delay or ctx cancellation, whichever comes first, then
 // returns err. A real Deploy/SyncLogs blocks on rsync/ssh for the whole
 // operation and returns ctx.Err() when its subprocess is killed on
@@ -132,6 +142,8 @@ func sleep(ctx context.Context, delay time.Duration, err error) error {
 //   - LAZYDECK_FIXTURE_DEPLOY_FAIL    "1"/"true" to make Deploy fail
 //   - LAZYDECK_FIXTURE_LOGS_DELAY     Go duration, default 0
 //   - LAZYDECK_FIXTURE_LOGS_FAIL      "1"/"true" to make SyncLogs fail
+//   - LAZYDECK_FIXTURE_LAUNCH_DELAY   Go duration, default 0
+//   - LAZYDECK_FIXTURE_LAUNCH_FAIL    "1"/"true" to make Launch fail
 //
 // Malformed JSON in any of these is a misconfigured fixture, not a runtime
 // condition callers should have to handle, so NewFromEnv panics rather than
@@ -168,12 +180,16 @@ func NewFromEnv() *Client {
 
 	c.DeployDelay = parseDurationEnv("LAZYDECK_FIXTURE_DEPLOY_DELAY")
 	c.SyncLogsDelay = parseDurationEnv("LAZYDECK_FIXTURE_LOGS_DELAY")
+	c.LaunchDelay = parseDurationEnv("LAZYDECK_FIXTURE_LAUNCH_DELAY")
 
 	if parseBoolEnv("LAZYDECK_FIXTURE_DEPLOY_FAIL") {
 		c.DeployErr = &client.CLIError{Kind: "unreachable", Message: "fixture: deploy configured to fail"}
 	}
 	if parseBoolEnv("LAZYDECK_FIXTURE_LOGS_FAIL") {
 		c.SyncLogsErr = &client.CLIError{Kind: "unreachable", Message: "fixture: log sync configured to fail"}
+	}
+	if parseBoolEnv("LAZYDECK_FIXTURE_LAUNCH_FAIL") {
+		c.LaunchErr = &client.CLIError{Kind: "script-error", Message: "fixture: launch configured to fail"}
 	}
 
 	return c

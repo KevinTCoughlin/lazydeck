@@ -95,8 +95,40 @@ func TestNewFromEnvDefaultsToReadyStatus(t *testing.T) {
 	if c.StatusResult["state"] != "ready" {
 		t.Fatalf("default StatusResult = %#v, want state=ready", c.StatusResult)
 	}
-	if c.DeployErr != nil || c.SyncLogsErr != nil {
-		t.Fatalf("defaults should not configure failures: deploy=%v logs=%v", c.DeployErr, c.SyncLogsErr)
+	if c.DeployErr != nil || c.SyncLogsErr != nil || c.LaunchErr != nil {
+		t.Fatalf("defaults should not configure failures: deploy=%v logs=%v launch=%v", c.DeployErr, c.SyncLogsErr, c.LaunchErr)
+	}
+}
+
+func TestNewFromEnvParsesLaunchFailAndDelay(t *testing.T) {
+	t.Setenv("LAZYDECK_FIXTURE_LAUNCH_FAIL", "1")
+	t.Setenv("LAZYDECK_FIXTURE_LAUNCH_DELAY", "20ms")
+
+	c := NewFromEnv()
+	if c.LaunchDelay != 20*time.Millisecond {
+		t.Fatalf("LaunchDelay = %v, want 20ms", c.LaunchDelay)
+	}
+	var cliErr *client.CLIError
+	if !errors.As(c.LaunchErr, &cliErr) || cliErr.Kind != "script-error" {
+		t.Fatalf("LaunchErr = %#v, want a script-error CLIError", c.LaunchErr)
+	}
+}
+
+func TestLaunchRespectsContextCancellation(t *testing.T) {
+	c := &Client{LaunchDelay: time.Hour}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- c.Launch(ctx, "m", "l", "game") }()
+
+	cancel()
+
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Launch() error = %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Launch did not return after context cancellation")
 	}
 }
 
