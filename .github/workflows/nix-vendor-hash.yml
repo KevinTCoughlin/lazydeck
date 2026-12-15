@@ -131,6 +131,9 @@ jobs:
         id: push
         if: steps.hash.outputs.changed == 'true'
         env:
+          # The job's contents: write GITHUB_TOKEN. Actions does not export it
+          # to run steps on its own, and the push below reads it under set -u.
+          GITHUB_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.event.pull_request.head.ref }}
         run: |
           set -euo pipefail
