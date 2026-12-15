@@ -434,8 +434,50 @@ class LaunchTests(unittest.TestCase):
         self.assertEqual(parsed.name, "Gridlock")
 
 
-if __name__ == "__main__":
-    unittest.main()
+
+class DashValueParsingTests(unittest.TestCase):
+    """The Go client passes every value as one --flag=value token, so a
+    value starting with '-' reaches the command's own validation instead of
+    argparse exiting 2 with a usage message."""
+
+    def test_equals_form_keeps_dash_values(self):
+        parser = cli.build_parser()
+        cases = [
+            (
+                ["run", "--machine=-m", "--login=-l", "--cmd=-ls -la"],
+                {"machine": "-m", "login": "-l", "cmd": "-ls -la"},
+            ),
+            (["launch", "--machine=m", "--name=-x"], {"name": "-x"}),
+            (["delete", "--machine=m", "--name=--argv"], {"name": "--argv"}),
+            (["sync-logs", "--machine=m", "--name=n", "--directory=-d"], {"directory": "-d"}),
+            (
+                [
+                    "deploy",
+                    "--machine=m",
+                    "--name=a=b",
+                    "--directory=--argv",
+                    "--argv",
+                    "-x",
+                    "--y",
+                ],
+                {"name": "a=b", "directory": "--argv", "argv": ["-x", "--y"]},
+            ),
+            (["status", "--machine=", "--login="], {"machine": "", "login": ""}),
+        ]
+        for argv, want in cases:
+            with self.subTest(argv=argv):
+                args = vars(parser.parse_args(argv))
+                for key, value in want.items():
+                    self.assertEqual(args[key], value)
+
+    def test_dash_name_is_invalid_input_not_usage_error(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = cli.main(["launch", "--machine=192.0.2.10", "--name=-x"])
+        self.assertEqual(code, 1)
+        payload = json.loads(out.getvalue())
+        self.assertEqual(payload["error_kind"], "invalid-input")
+
 
 class ClassifyErrorTests(unittest.TestCase):
     # FileNotFoundError and PermissionError subclass OSError, and used to be
@@ -464,3 +506,7 @@ class ClassifyErrorTests(unittest.TestCase):
 
     def test_value_error_is_invalid_input(self):
         self.assertEqual(cli.classify_error(ValueError("bad")), "invalid-input")
+
+
+if __name__ == "__main__":
+    unittest.main()

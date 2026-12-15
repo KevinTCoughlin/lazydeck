@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -642,6 +643,33 @@ func TestInteractiveShellStaysBusyUntilExit(t *testing.T) {
 	m = updated.(Model)
 	if m.devices[0].busy {
 		t.Fatal("device should become idle after shell exits")
+	}
+}
+
+// TestSSHArgsEndOptions checks that the interactive shell's destination
+// always follows "--", so a login a device reported (connection-info) can't
+// be read by ssh as an option such as -oProxyCommand.
+func TestSSHArgsEndOptions(t *testing.T) {
+	for _, info := range []client.ConnectionInfo{
+		{Address: "deck.local", Login: "deck", KeyPath: "/k", KnownHostsPath: "/kh", StrictHostKeys: true},
+		{Address: "10.0.0.2", Login: "-oProxyCommand=touch /tmp/x", KeyPath: "/k", KnownHostsPath: "/kh"},
+		{Address: "-oLocalCommand=x", Login: "", KeyPath: "-k", KnownHostsPath: "/kh"},
+	} {
+		args := sshArgs(&info)
+		n := len(args)
+		if n < 2 || args[n-2] != "--" || args[n-1] != info.Login+"@"+info.Address {
+			t.Fatalf("sshArgs(%+v) = %q, want ... -- login@address", info, args)
+		}
+		if slices.Index(args, "--") != n-2 {
+			t.Fatalf("sshArgs(%+v) = %q: options after --", info, args)
+		}
+		strict := "StrictHostKeyChecking=no"
+		if info.StrictHostKeys {
+			strict = "StrictHostKeyChecking=accept-new"
+		}
+		if !slices.Contains(args, strict) {
+			t.Fatalf("sshArgs(%+v) = %q, want %s", info, args, strict)
+		}
 	}
 }
 

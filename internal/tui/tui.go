@@ -375,11 +375,7 @@ func launchCmd(parent context.Context, cli *client.Client, index int, opID uint6
 // delete against dev will make, so the log line shows real transparency
 // instead of just a friendly paraphrase (see client.Client.Preview).
 func deleteCommandPreview(cli *client.Client, dev config.Device, name string) string {
-	args := []string{"delete", "--machine", dev.Machine, "--name", name}
-	if dev.Login != "" {
-		args = append(args, "--login", dev.Login)
-	}
-	return cli.Preview(args...)
+	return cli.Preview(client.DeleteArgs(dev.Machine, dev.Login, name)...)
 }
 
 func deleteCmd(parent context.Context, cli *client.Client, index int, opID uint64, dev config.Device, name string) tea.Cmd {
@@ -437,6 +433,26 @@ func connectionInfoCmd(parent context.Context, cli *client.Client, index int, op
 		defer cancel()
 		info, err := cli.ConnectionInfo(ctx, dev.Machine, dev.Login)
 		return connInfoMsg{index: index, opID: opID, info: info, err: err}
+	}
+}
+
+// sshArgs is the argv (after "ssh") for the interactive remote shell. The
+// login and address come from cli.py's connection-info, and the login can
+// come from the device itself, so "--" ends ssh's option parsing first: a
+// destination such as "-oProxyCommand=...@host" is then only ever a
+// destination, never an option.
+func sshArgs(info *client.ConnectionInfo) []string {
+	strict := "no"
+	if info.StrictHostKeys {
+		strict = "accept-new"
+	}
+	return []string{
+		"-i", info.KeyPath,
+		"-o", "IdentitiesOnly=yes",
+		"-o", "UserKnownHostsFile=" + info.KnownHostsPath,
+		"-o", "StrictHostKeyChecking=" + strict,
+		"--",
+		info.Login + "@" + info.Address,
 	}
 }
 
@@ -616,18 +632,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.log = append(m.log, fmt.Sprintf("%s: could not resolve ssh connection: %v", m.devices[msg.index].dev.Name, msg.err))
 			return m, nil
 		}
-		info := msg.info
-		strict := "no"
-		if info.StrictHostKeys {
-			strict = "accept-new"
-		}
-		sshCmd := exec.Command("ssh",
-			"-i", info.KeyPath,
-			"-o", "IdentitiesOnly=yes",
-			"-o", "UserKnownHostsFile="+info.KnownHostsPath,
-			"-o", "StrictHostKeyChecking="+strict,
-			fmt.Sprintf("%s@%s", info.Login, info.Address),
-		)
+		sshCmd := exec.Command("ssh", sshArgs(msg.info)...)
 		index, opID := msg.index, msg.opID
 		return m, tea.ExecProcess(sshCmd, func(err error) tea.Msg {
 			return shellExitedMsg{index: index, opID: opID, err: err}

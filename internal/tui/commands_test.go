@@ -90,7 +90,7 @@ func TestCommandConstructorsRunTheBridge(t *testing.T) {
 			name:     "status online",
 			replies:  map[string]string{"status": `{"ok":true,"data":{"session":"gamescope","os":"SteamOS 3.8"}}`},
 			cmd:      func(c *client.Client) tea.Cmd { return refreshOneCmd(ctx, c, 0, 7, dev) },
-			wantArgv: "status --machine 192.0.2.10 --login deck",
+			wantArgv: "status --machine=192.0.2.10 --login=deck",
 			check: func(t *testing.T, msg tea.Msg) {
 				got := msg.(statusResultMsg)
 				if got.err != nil || got.opID != 7 || got.msg != "online · session=gamescope · SteamOS 3.8" {
@@ -102,7 +102,7 @@ func TestCommandConstructorsRunTheBridge(t *testing.T) {
 			name:     "status without details",
 			replies:  map[string]string{"status": `{"ok":true,"data":{"session":""}}`},
 			cmd:      func(c *client.Client) tea.Cmd { return refreshOneCmd(ctx, c, 1, 2, dev) },
-			wantArgv: "status --machine 192.0.2.10 --login deck",
+			wantArgv: "status --machine=192.0.2.10 --login=deck",
 			check: func(t *testing.T, msg tea.Msg) {
 				if got := msg.(statusResultMsg); got.msg != "online" || got.index != 1 {
 					t.Errorf("statusResultMsg = %+v, want plain online", got)
@@ -113,7 +113,7 @@ func TestCommandConstructorsRunTheBridge(t *testing.T) {
 			name:     "status error",
 			replies:  map[string]string{"status": `{"ok":false,"error":"ssh refused","error_kind":"unreachable"}`},
 			cmd:      func(c *client.Client) tea.Cmd { return refreshOneCmd(ctx, c, 0, 1, dev) },
-			wantArgv: "status --machine 192.0.2.10 --login deck",
+			wantArgv: "status --machine=192.0.2.10 --login=deck",
 			check: func(t *testing.T, msg tea.Msg) {
 				var cliErr *client.CLIError
 				if got := msg.(statusResultMsg); !errors.As(got.err, &cliErr) || cliErr.Kind != "unreachable" {
@@ -124,7 +124,7 @@ func TestCommandConstructorsRunTheBridge(t *testing.T) {
 		{
 			name:     "register",
 			cmd:      func(c *client.Client) tea.Cmd { return registerCmd(ctx, c, 0, 3, dev) },
-			wantArgv: "register --machine 192.0.2.10",
+			wantArgv: "register --machine=192.0.2.10",
 			check: func(t *testing.T, msg tea.Msg) {
 				if got := msg.(actionDoneMsg); got.action != "register" || got.err != nil || got.opID != 3 {
 					t.Errorf("actionDoneMsg = %+v", got)
@@ -134,7 +134,7 @@ func TestCommandConstructorsRunTheBridge(t *testing.T) {
 		{
 			name:     "deploy",
 			cmd:      func(c *client.Client) tea.Cmd { return deployCmd(ctx, c, 0, 4, dev, "Game_1", "/tmp/build dir") },
-			wantArgv: "deploy --machine 192.0.2.10 --name Game_1 --directory /tmp/build dir --login deck",
+			wantArgv: "deploy --machine=192.0.2.10 --name=Game_1 --directory=/tmp/build dir --login=deck",
 			check: func(t *testing.T, msg tea.Msg) {
 				if got := msg.(actionDoneMsg); got.action != "deploy Game_1" || got.err != nil {
 					t.Errorf("actionDoneMsg = %+v", got)
@@ -144,7 +144,7 @@ func TestCommandConstructorsRunTheBridge(t *testing.T) {
 		{
 			name:     "launch",
 			cmd:      func(c *client.Client) tea.Cmd { return launchCmd(ctx, c, 0, 10, dev, "Game_1") },
-			wantArgv: "launch --machine 192.0.2.10 --name Game_1 --login deck",
+			wantArgv: "launch --machine=192.0.2.10 --name=Game_1 --login=deck",
 			check: func(t *testing.T, msg tea.Msg) {
 				if got := msg.(actionDoneMsg); got.action != "launch Game_1" || got.err != nil || got.opID != 10 {
 					t.Errorf("actionDoneMsg = %+v", got)
@@ -155,7 +155,7 @@ func TestCommandConstructorsRunTheBridge(t *testing.T) {
 			name:     "launch refused",
 			replies:  map[string]string{"launch": `{"ok":false,"error":"the Steam client refused to launch 'Game_1': no such game","error_kind":"script-error"}`},
 			cmd:      func(c *client.Client) tea.Cmd { return launchCmd(ctx, c, 0, 11, dev, "Game_1") },
-			wantArgv: "launch --machine 192.0.2.10 --name Game_1 --login deck",
+			wantArgv: "launch --machine=192.0.2.10 --name=Game_1 --login=deck",
 			check: func(t *testing.T, msg tea.Msg) {
 				var cliErr *client.CLIError
 				if got := msg.(actionDoneMsg); !errors.As(got.err, &cliErr) || cliErr.Kind != "script-error" {
@@ -167,7 +167,7 @@ func TestCommandConstructorsRunTheBridge(t *testing.T) {
 			name:     "sync-logs failure",
 			replies:  map[string]string{"sync-logs": `{"ok":false,"error":"rsync died"}`},
 			cmd:      func(c *client.Client) tea.Cmd { return syncLogsCmd(ctx, c, 0, 5, dev, "Game_1", "/tmp/logs") },
-			wantArgv: "sync-logs --machine 192.0.2.10 --name Game_1 --directory /tmp/logs --login deck",
+			wantArgv: "sync-logs --machine=192.0.2.10 --name=Game_1 --directory=/tmp/logs --login=deck",
 			check: func(t *testing.T, msg tea.Msg) {
 				got := msg.(actionDoneMsg)
 				if got.action != "sync-logs Game_1" || got.err == nil || !strings.Contains(got.err.Error(), "rsync died") {
@@ -178,7 +178,7 @@ func TestCommandConstructorsRunTheBridge(t *testing.T) {
 		{
 			name:     "delete",
 			cmd:      func(c *client.Client) tea.Cmd { return deleteCmd(ctx, c, 0, 6, dev, "Game_1") },
-			wantArgv: "delete --machine 192.0.2.10 --name Game_1 --login deck",
+			wantArgv: "delete --machine=192.0.2.10 --name=Game_1 --login=deck",
 			check: func(t *testing.T, msg tea.Msg) {
 				if got := msg.(actionDoneMsg); got.action != "delete Game_1" || got.err != nil {
 					t.Errorf("actionDoneMsg = %+v", got)
@@ -189,7 +189,7 @@ func TestCommandConstructorsRunTheBridge(t *testing.T) {
 			name:     "list-games",
 			replies:  map[string]string{"list-games": `{"ok":true,"data":["A","B"]}`},
 			cmd:      func(c *client.Client) tea.Cmd { return listGamesCmd(ctx, c, 0, 8, dev) },
-			wantArgv: "list-games --machine 192.0.2.10 --login deck",
+			wantArgv: "list-games --machine=192.0.2.10 --login=deck",
 			check: func(t *testing.T, msg tea.Msg) {
 				if got := msg.(listGamesResultMsg); len(got.games) != 2 || got.err != nil {
 					t.Errorf("listGamesResultMsg = %+v", got)
@@ -213,7 +213,7 @@ func TestCommandConstructorsRunTheBridge(t *testing.T) {
 			replies: map[string]string{"connection-info": `{"ok":true,"data":{"address":"192.0.2.10","login":"deck",` +
 				`"key_path":"/k","known_hosts_path":"/kh","strict_host_keys":true}}`},
 			cmd:      func(c *client.Client) tea.Cmd { return connectionInfoCmd(ctx, c, 0, 9, dev) },
-			wantArgv: "connection-info --machine 192.0.2.10 --login deck",
+			wantArgv: "connection-info --machine=192.0.2.10 --login=deck",
 			check: func(t *testing.T, msg tea.Msg) {
 				got := msg.(connInfoMsg)
 				if got.err != nil || got.info == nil || got.info.KeyPath != "/k" || !got.info.StrictHostKeys {
@@ -259,7 +259,7 @@ func TestRegisterFlowRefreshesStatus(t *testing.T) {
 	if m.devices[0].busy || m.devices[0].statusMsg != "online · SteamOS 3.8" {
 		t.Errorf("device = %+v, want idle and online", m.devices[0])
 	}
-	if got := uv.calls(t); !slices.Equal(got, []string{"register --machine 192.0.2.10", "status --machine 192.0.2.10"}) {
+	if got := uv.calls(t); !slices.Equal(got, []string{"register --machine=192.0.2.10", "status --machine=192.0.2.10"}) {
 		t.Errorf("cli.py calls = %q", got)
 	}
 	m.Shutdown()
@@ -297,7 +297,7 @@ func TestSyncLogsPromptFlow(t *testing.T) {
 		t.Fatal("a successful sync-logs should start a status refresh")
 	}
 	refresh() // the tracked refresh must run, or Shutdown waits for it
-	if got := uv.calls(t); len(got) != 2 || got[0] != "sync-logs --machine 192.0.2.10 --name Game_1 --directory /tmp/logs" {
+	if got := uv.calls(t); len(got) != 2 || got[0] != "sync-logs --machine=192.0.2.10 --name=Game_1 --directory=/tmp/logs" {
 		t.Errorf("cli.py calls = %q", got)
 	}
 	if !slices.Contains(m.log, "deck: sync-logs Game_1 OK") {
@@ -330,7 +330,7 @@ func TestLaunchPromptFlow(t *testing.T) {
 	if refresh != nil {
 		refresh()
 	}
-	if got := uv.calls(t); len(got) == 0 || got[0] != "launch --machine 192.0.2.10 --name Game_1" {
+	if got := uv.calls(t); len(got) == 0 || got[0] != "launch --machine=192.0.2.10 --name=Game_1" {
 		t.Errorf("cli.py calls = %q", got)
 	}
 	if !slices.Contains(m.log, "deck: launch Game_1 OK") {

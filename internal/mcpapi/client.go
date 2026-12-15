@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+	"unicode/utf8"
 )
 
 // APIError is the decoded form of the API's error envelope
@@ -99,6 +100,28 @@ func isTerminal(status string) bool {
 	}
 }
 
+// maxResponseBytes bounds how much of one response do reads. The API's
+// largest bodies (a device's game list, a job snapshot) are a few KiB; the
+// cap only stops something else answering on the connection file's port
+// from making this process buffer an endless body.
+const maxResponseBytes = 8 << 20
+
+// maxErrorMessageBytes bounds the raw body kept as an APIError's Message
+// when a non-2xx response isn't the API's JSON error envelope (say, a
+// proxy's HTML error page), since that message is handed to the MCP client.
+const maxErrorMessageBytes = 1024
+
+func truncateMessage(s string) string {
+	if len(s) <= maxErrorMessageBytes {
+		return s
+	}
+	cut := maxErrorMessageBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "... (truncated)"
+}
+
 func (c *Client) do(ctx context.Context, method, path string, body any, out any) error {
 	var reqBody io.Reader
 	if body != nil {
@@ -124,9 +147,12 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	data, err := io.ReadAll(resp.Body)
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
 		return fmt.Errorf("reading response from %s: %w", path, err)
+	}
+	if len(data) > maxResponseBytes {
+		return fmt.Errorf("response from %s is larger than %d bytes", path, maxResponseBytes)
 	}
 
 	if resp.StatusCode >= 300 {
@@ -139,7 +165,7 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any)
 			apiErr.Message = envelope.Error.Message
 		} else {
 			apiErr.Kind = "unknown"
-			apiErr.Message = string(data)
+			apiErr.Message = truncateMessage(string(data))
 		}
 		return apiErr
 	}

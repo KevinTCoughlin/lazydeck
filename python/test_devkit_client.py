@@ -140,6 +140,53 @@ class ServiceListenerSnapshotTests(unittest.TestCase):
         self.assertEqual(errors, [])
 
 
+class DeviceLoginTests(unittest.TestCase):
+    """A devkit reports its own login (mDNS TXT, /properties.json,
+    /login-name), and that login becomes the user part of the rsync/ssh
+    `user@host` arguments and the /home/<login>/ remote paths. A hostile
+    device must not be able to smuggle an option or a path through it."""
+
+    def _resolve(self, properties):
+        import io
+        import json
+
+        def fake_urlopen(request, timeout=None):
+            return io.BytesIO(json.dumps(properties).encode())
+
+        with mock.patch.object(dk.urllib.request, "urlopen", fake_urlopen):
+            return dk.resolve_machine("192.0.2.10", need_login=True, need_devkit1=False)
+
+    def test_plain_login_accepted(self):
+        self.assertEqual(self._resolve({"login": "deck"}).login, "deck")
+        self.assertEqual(self._resolve({"login": "steam_dev-1"}).login, "steam_dev-1")
+
+    def test_hostile_login_rejected(self):
+        for login in (
+            "-oProxyCommand=touch /tmp/x",
+            "--rsh=sh",
+            "a b",
+            "a\nb",
+            "a@b",
+            "a:b",
+            "../..",
+            "..",
+            "",
+            7,
+            ["deck"],
+        ):
+            with self.subTest(login=login), self.assertRaises(ValueError):
+                self._resolve({"login": login})
+
+    def test_hostile_login_is_invalid_input(self):
+        with self.assertRaises(ValueError) as cm:
+            self._resolve({"login": "-x"})
+        self.assertEqual(cli.classify_error(cm.exception), "invalid-input")
+
+    def test_configured_login_checked_too(self):
+        with self.assertRaises(ValueError):
+            dk.resolve_machine("192.0.2.10", login="-x", need_login=True, need_devkit1=False)
+
+
 class PersistentHostKeyPolicyTests(unittest.TestCase):
     """SSH finding: dedicated, persistent trust-on-first-use host key policy
     replacing the silent AutoAddPolicy."""

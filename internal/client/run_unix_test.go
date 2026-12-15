@@ -25,7 +25,7 @@ type fakeUV struct {
 	envFile  string
 }
 
-func newFakeUV(t *testing.T, reply string, exitCode int) *fakeUV {
+func newFakeUV(t testing.TB, reply string, exitCode int) *fakeUV {
 	t.Helper()
 	dir := t.TempDir()
 	f := &fakeUV{
@@ -80,31 +80,31 @@ func TestCommandsBuildExactArgv(t *testing.T) {
 			name:  "register",
 			reply: okNull,
 			call:  func(c *Client) error { return c.Register(ctx, "deck.local") },
-			want:  []string{"register", "--machine", "deck.local"},
+			want:  []string{"register", "--machine=deck.local"},
 		},
 		{
 			name:  "status without login",
 			reply: `{"ok":true,"data":{"battery":50}}`,
 			call:  func(c *Client) error { _, err := c.Status(ctx, "deck.local", ""); return err },
-			want:  []string{"status", "--machine", "deck.local"},
+			want:  []string{"status", "--machine=deck.local"},
 		},
 		{
 			name:  "status with login",
 			reply: `{"ok":true,"data":{}}`,
 			call:  func(c *Client) error { _, err := c.Status(ctx, "deck.local", "deck"); return err },
-			want:  []string{"status", "--machine", "deck.local", "--login", "deck"},
+			want:  []string{"status", "--machine=deck.local", "--login=deck"},
 		},
 		{
 			name:  "list games",
 			reply: `{"ok":true,"data":[]}`,
 			call:  func(c *Client) error { _, err := c.ListGames(ctx, "deck.local", "deck"); return err },
-			want:  []string{"list-games", "--machine", "deck.local", "--login", "deck"},
+			want:  []string{"list-games", "--machine=deck.local", "--login=deck"},
 		},
 		{
 			name:  "deploy minimal",
 			reply: okNull,
 			call:  func(c *Client) error { return c.Deploy(ctx, "deck.local", "", "game", "/build", false, nil) },
-			want:  []string{"deploy", "--machine", "deck.local", "--name", "game", "--directory", "/build"},
+			want:  []string{"deploy", "--machine=deck.local", "--name=game", "--directory=/build"},
 		},
 		{
 			name:  "deploy full puts argv last",
@@ -112,44 +112,44 @@ func TestCommandsBuildExactArgv(t *testing.T) {
 			call: func(c *Client) error {
 				return c.Deploy(ctx, "deck.local", "deck", "game", "/my build", true, []string{"./game", "--flag", "two words"})
 			},
-			want: []string{"deploy", "--machine", "deck.local", "--name", "game", "--directory", "/my build",
-				"--login", "deck", "--delete-extraneous", "--argv", "./game", "--flag", "two words"},
+			want: []string{"deploy", "--machine=deck.local", "--name=game", "--directory=/my build",
+				"--login=deck", "--delete-extraneous", "--argv", "./game", "--flag", "two words"},
 		},
 		{
 			name:  "delete",
 			reply: okNull,
 			call:  func(c *Client) error { return c.Delete(ctx, "deck.local", "deck", "game") },
-			want:  []string{"delete", "--machine", "deck.local", "--name", "game", "--login", "deck"},
+			want:  []string{"delete", "--machine=deck.local", "--name=game", "--login=deck"},
 		},
 		{
 			name:  "launch",
 			reply: `{"ok":true,"data":{"launched":"game","response":""}}`,
 			call:  func(c *Client) error { return c.Launch(ctx, "deck.local", "deck", "game") },
-			want:  []string{"launch", "--machine", "deck.local", "--name", "game", "--login", "deck"},
+			want:  []string{"launch", "--machine=deck.local", "--name=game", "--login=deck"},
 		},
 		{
 			name:  "launch without login",
 			reply: okNull,
 			call:  func(c *Client) error { return c.Launch(ctx, "deck.local", "", "game") },
-			want:  []string{"launch", "--machine", "deck.local", "--name", "game"},
+			want:  []string{"launch", "--machine=deck.local", "--name=game"},
 		},
 		{
 			name:  "sync logs",
 			reply: okNull,
 			call:  func(c *Client) error { return c.SyncLogs(ctx, "deck.local", "", "game", "/logs") },
-			want:  []string{"sync-logs", "--machine", "deck.local", "--name", "game", "--directory", "/logs"},
+			want:  []string{"sync-logs", "--machine=deck.local", "--name=game", "--directory=/logs"},
 		},
 		{
 			name:  "connection info",
 			reply: `{"ok":true,"data":{"address":"10.0.0.2","login":"deck"}}`,
 			call:  func(c *Client) error { _, err := c.ConnectionInfo(ctx, "deck.local", "deck"); return err },
-			want:  []string{"connection-info", "--machine", "deck.local", "--login", "deck"},
+			want:  []string{"connection-info", "--machine=deck.local", "--login=deck"},
 		},
 		{
 			name:  "run command",
 			reply: `{"ok":true,"data":{"stdout":"hi","exit_status":0}}`,
 			call:  func(c *Client) error { _, err := c.RunCommand(ctx, "deck.local", "", "echo hi"); return err },
-			want:  []string{"run", "--machine", "deck.local", "--cmd", "echo hi"},
+			want:  []string{"run", "--machine=deck.local", "--cmd=echo hi"},
 		},
 		{
 			// Arguments go to uv as separate argv entries, never through a
@@ -157,7 +157,7 @@ func TestCommandsBuildExactArgv(t *testing.T) {
 			name:  "metacharacters stay one argument",
 			reply: okNull,
 			call:  func(c *Client) error { return c.Register(ctx, hostile) },
-			want:  []string{"register", "--machine", hostile},
+			want:  []string{"register", "--machine=" + hostile},
 		},
 		{
 			name:  "discover formats the timeout",
@@ -335,11 +335,11 @@ func TestLocalDirectoriesResolveAgainstCallerWorkingDirectory(t *testing.T) {
 					t.Fatalf("call: %v", err)
 				}
 				args := f.cliArgs(t)
-				i := slices.Index(args, c.flag)
-				if i < 0 || i+1 >= len(args) {
+				i := slices.IndexFunc(args, func(a string) bool { return strings.HasPrefix(a, c.flag+"=") })
+				if i < 0 {
 					t.Fatalf("cli.py argv %q has no %s", args, c.flag)
 				}
-				if got := args[i+1]; got != want {
+				if got := strings.TrimPrefix(args[i], c.flag+"="); got != want {
 					t.Fatalf("%s = %q, want %q (cli.py runs in %s)", c.flag, got, want, f.client.PythonDir)
 				}
 			})

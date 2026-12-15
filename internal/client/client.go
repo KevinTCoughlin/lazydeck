@@ -155,6 +155,13 @@ func isPythonDir(dir string) bool {
 // uvArgs is the uv command line for cli.py. --no-dev keeps uv from installing
 // the default dev group (ruff) into the user's environment on first run;
 // the bridge itself needs only the project dependencies.
+//
+// Every value-bearing flag is passed as one "--flag=value" token, never as
+// "--flag" followed by the value. argparse treats a separate token that
+// starts with '-' as another option, so "--name -x", "--login -x" or
+// "--cmd -ls" exit 2 with a usage message instead of reaching cli.py's own
+// validation (which reports a clear invalid-input error). The "=" form
+// always binds the whole rest of the token to the flag.
 func (c *Client) uvArgs(args ...string) []string {
 	return append([]string{"run", "--no-dev", "--project", c.PythonDir, "python", "cli.py"}, args...)
 }
@@ -244,9 +251,9 @@ type ConnectionInfo struct {
 }
 
 func (c *Client) ConnectionInfo(ctx context.Context, machine, login string) (*ConnectionInfo, error) {
-	args := []string{"connection-info", "--machine", machine}
+	args := []string{"connection-info", "--machine=" + machine}
 	if login != "" {
-		args = append(args, "--login", login)
+		args = append(args, "--login="+login)
 	}
 	data, err := c.run(ctx, args...)
 	if err != nil {
@@ -261,7 +268,7 @@ func (c *Client) ConnectionInfo(ctx context.Context, machine, login string) (*Co
 
 // Register pairs this workstation's SSH key with the given machine.
 func (c *Client) Register(ctx context.Context, machine string) error {
-	_, err := c.run(ctx, "register", "--machine", machine)
+	_, err := c.run(ctx, "register", "--machine="+machine)
 	return err
 }
 
@@ -328,9 +335,9 @@ type Status struct {
 }
 
 func (c *Client) Status(ctx context.Context, machine, login string) (*Status, error) {
-	args := []string{"status", "--machine", machine}
+	args := []string{"status", "--machine=" + machine}
 	if login != "" {
-		args = append(args, "--login", login)
+		args = append(args, "--login="+login)
 	}
 	data, err := c.run(ctx, args...)
 	if err != nil {
@@ -345,9 +352,9 @@ func (c *Client) Status(ctx context.Context, machine, login string) (*Status, er
 
 // ListGames returns the games currently installed on the target devkit.
 func (c *Client) ListGames(ctx context.Context, machine, login string) ([]any, error) {
-	args := []string{"list-games", "--machine", machine}
+	args := []string{"list-games", "--machine=" + machine}
 	if login != "" {
-		args = append(args, "--login", login)
+		args = append(args, "--login="+login)
 	}
 	data, err := c.run(ctx, args...)
 	if err != nil {
@@ -367,9 +374,9 @@ func (c *Client) ListGames(ctx context.Context, machine, login string) ([]any, e
 // and the deploy fails once it reaches that step, even though the rsync
 // itself succeeds.
 func (c *Client) Deploy(ctx context.Context, machine, login, gameID, directory string, deleteExtraneous bool, argv []string) error {
-	args := []string{"deploy", "--machine", machine, "--name", gameID, "--directory", localDir(directory)}
+	args := []string{"deploy", "--machine=" + machine, "--name=" + gameID, "--directory=" + localDir(directory)}
 	if login != "" {
-		args = append(args, "--login", login)
+		args = append(args, "--login="+login)
 	}
 	if deleteExtraneous {
 		args = append(args, "--delete-extraneous")
@@ -387,9 +394,9 @@ func (c *Client) Deploy(ctx context.Context, machine, login, gameID, directory s
 // cmd_launch and docs/DEVICE_LAUNCH.md). It returns once Steam has accepted
 // or refused the request, not when the title exits.
 func (c *Client) Launch(ctx context.Context, machine, login, gameID string) error {
-	args := []string{"launch", "--machine", machine, "--name", gameID}
+	args := []string{"launch", "--machine=" + machine, "--name=" + gameID}
 	if login != "" {
-		args = append(args, "--login", login)
+		args = append(args, "--login="+login)
 	}
 	_, err := c.run(ctx, args...)
 	return err
@@ -414,19 +421,25 @@ func localDir(dir string) string {
 
 // Delete removes a previously deployed title from the devkit.
 func (c *Client) Delete(ctx context.Context, machine, login, gameID string) error {
-	args := []string{"delete", "--machine", machine, "--name", gameID}
-	if login != "" {
-		args = append(args, "--login", login)
-	}
-	_, err := c.run(ctx, args...)
+	_, err := c.run(ctx, DeleteArgs(machine, login, gameID)...)
 	return err
+}
+
+// DeleteArgs is the cli.py argv Delete runs, so a caller can show the exact
+// command (see Preview) before it fires.
+func DeleteArgs(machine, login, gameID string) []string {
+	args := []string{"delete", "--machine=" + machine, "--name=" + gameID}
+	if login != "" {
+		args = append(args, "--login="+login)
+	}
+	return args
 }
 
 // SyncLogs pulls a title's logs down into a local directory.
 func (c *Client) SyncLogs(ctx context.Context, machine, login, gameID, directory string) error {
-	args := []string{"sync-logs", "--machine", machine, "--name", gameID, "--directory", localDir(directory)}
+	args := []string{"sync-logs", "--machine=" + machine, "--name=" + gameID, "--directory=" + localDir(directory)}
 	if login != "" {
-		args = append(args, "--login", login)
+		args = append(args, "--login="+login)
 	}
 	_, err := c.run(ctx, args...)
 	return err
@@ -440,9 +453,9 @@ type CommandResult struct {
 }
 
 func (c *Client) RunCommand(ctx context.Context, machine, login, remoteCmd string) (*CommandResult, error) {
-	args := []string{"run", "--machine", machine, "--cmd", remoteCmd}
+	args := []string{"run", "--machine=" + machine, "--cmd=" + remoteCmd}
 	if login != "" {
-		args = append(args, "--login", login)
+		args = append(args, "--login="+login)
 	}
 	data, err := c.run(ctx, args...)
 	if err != nil {
