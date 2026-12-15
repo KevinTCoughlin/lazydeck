@@ -82,3 +82,40 @@ func FuzzAddDevice(f *testing.F) {
 		}
 	})
 }
+
+// FuzzLoadUserConfig loads arbitrary config.yml contents and expands every
+// custom command they define. Loading may fail but must not panic, and an
+// expanded command never contains a device's own values: those reach sh
+// only as the positional parameters $1..$3.
+func FuzzLoadUserConfig(f *testing.F) {
+	f.Add([]byte("customCommands:\n  - key: p\n    name: ping\n    command: \"ping -c 3 {{.Machine}}\"\n"))
+	f.Add([]byte("customCommands:\n  - key: u\n    command: \"ssh {{.Login}}@{{.Machine}} uptime {{.Name}}\"\n"))
+	f.Add([]byte("customCommands:\n  - command: \"{{template \\\"command\\\"}}\"\n"))
+	f.Add([]byte("customCommands:\n  - command: \"{{range .}}x{{end}}{{.Nope}}{{\"\n"))
+	f.Add([]byte("a: &a [*a]\n"))
+	f.Add([]byte("customCommands: 7\n"))
+	f.Add([]byte(""))
+	dev := Device{Name: "NAME-SENTINEL", Machine: "MACHINE-SENTINEL", Login: "LOGIN-SENTINEL"}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if bytes.Contains(data, []byte("SENTINEL")) {
+			t.Skip("the template text itself may mention the sentinels")
+		}
+		path := filepath.Join(t.TempDir(), "config.yml")
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadUserConfig(path)
+		if err != nil {
+			return
+		}
+		for _, c := range cfg.CustomCommands {
+			out, err := c.Expand(dev)
+			if err != nil {
+				continue
+			}
+			if bytes.Contains([]byte(out), []byte("SENTINEL")) {
+				t.Fatalf("Expand(%q) = %q leaks a device value into the shell text", c.Command, out)
+			}
+		}
+	})
+}

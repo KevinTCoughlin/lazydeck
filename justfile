@@ -40,12 +40,17 @@ test:
     cd {{python_dir}} && uv run --frozen python -m unittest discover -s . -p 'test_*.py' -v
 
 # `just test` runs only the seed corpus; nightly fuzzes 15s per target too.
-# Fuzz each API-key parser, the authenticator, AddDevice and the launch
-# route's game-id check for `time` (default 15s).
+# Fuzz each API-key parser, the authenticator, AddDevice, config.yml, the
+# launch route's game-id check, cli.py's argv and output, the MCP client's
+# response decoding and the TUI's key handling for `time` (default 15s).
 fuzz time="15s":
     for target in FuzzParseID FuzzParseScopes FuzzParseDevices FuzzAuthenticate; do go test ./internal/apikey -run '^$' -fuzz "^${target}\$" -fuzztime {{time}}; done
     go test ./internal/config -run '^$' -fuzz '^FuzzAddDevice$' -fuzztime {{time}}
+    go test ./internal/config -run '^$' -fuzz '^FuzzLoadUserConfig$' -fuzztime {{time}}
     go test ./internal/server -run '^$' -fuzz '^FuzzLaunchGameID$' -fuzztime {{time}}
+    for target in FuzzCLIArgv FuzzParseEnvelope; do go test ./internal/client -run '^$' -fuzz "^${target}\$" -fuzztime {{time}}; done
+    go test ./internal/mcpapi -run '^$' -fuzz '^FuzzResponse$' -fuzztime {{time}}
+    go test ./internal/tui -run '^$' -fuzz '^FuzzKeySequence$' -fuzztime {{time}}
 
 # Full lint pass: golangci-lint (falls back to go vet if not installed),
 # ruff (falls back to py_compile if not installed), plus gofmt.

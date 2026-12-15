@@ -1076,7 +1076,30 @@ def resolve_machine(name, devkit1=(), login=None, need_login=True,
         else:
             machine.login = result.read().decode('utf-8', 'strict').strip()
 
+    # lazydeck: the login can come from the device itself (mDNS TXT record,
+    # /properties.json, /login-name), and it ends up as the user part of
+    # `user@host` arguments to the rsync and ssh command lines, plus the
+    # /home/<login>/ remote paths. A hostile or broken devkit on the LAN could
+    # answer with "-oProxyCommand=..." or "../..", so refuse anything that
+    # isn't a plain user name before it reaches a command line.
+    check_login(machine.login)
     return machine
+
+
+def check_login(login):
+    """Raise ValueError unless login is None or a plain user name: a
+    non-empty string with no leading '-' and no whitespace, control
+    characters, '@', ':' or '/'. (Added by lazydeck.)"""
+    if login is None:
+        return
+    if (
+        not isinstance(login, str)
+        or not login
+        or login.startswith('-')
+        or login in ('.', '..')
+        or any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F or ch in '@:/' for ch in login)
+    ):
+        raise ValueError(f'refusing devkit login {login!r}: not a plain user name')
 
 
 MAGIC_PHRASE = '900b919520e4cf601998a71eec318fec'

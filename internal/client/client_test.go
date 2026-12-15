@@ -54,7 +54,7 @@ func TestFindUVRejectsInvalidOverride(t *testing.T) {
 	}
 }
 
-func makePythonDir(t *testing.T) string {
+func makePythonDir(t testing.TB) string {
 	t.Helper()
 	dir := t.TempDir()
 	for _, name := range []string{"cli.py", "pyproject.toml", "uv.lock"} {
