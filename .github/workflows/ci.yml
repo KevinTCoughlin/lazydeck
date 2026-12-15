@@ -55,9 +55,9 @@ jobs:
   # The flake's vendorHash goes stale whenever go.sum changes (for example a
   # Dependabot gomod bump), which breaks `nix build`/`nix run`.
   # nix-vendor-hash.yml computes the new hash, commits it, and dispatches this
-  # workflow on that commit. Build the flake only when go.mod, go.sum, the flake
-  # or this workflow changed. It lives in the CI workflow so Dependabot
-  # auto-merge waits for it.
+  # workflow on that commit. Build the flake when go.mod, go.sum, the flake,
+  # this workflow, or that updater changes. It lives in the CI workflow so
+  # Dependabot auto-merge waits for it.
   nix:
     name: Nix flake
     runs-on: ubuntu-latest
@@ -73,7 +73,7 @@ jobs:
         run: |
           if [ -z "${BASE}" ] || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
             echo "relevant=true" >> "${GITHUB_OUTPUT}"
-          elif git diff --name-only "${BASE}" HEAD | grep -qE '^(go\.mod|go\.sum|flake\.nix|flake\.lock|\.github/workflows/ci\.yml)$'; then
+          elif git diff --name-only "${BASE}" HEAD | grep -qE '^(go\.mod|go\.sum|flake\.nix|flake\.lock|\.github/workflows/ci\.yml|\.github/workflows/nix-vendor-hash\.yml|scripts/update-nix-vendor-hash\.sh)$'; then
             echo "relevant=true" >> "${GITHUB_OUTPUT}"
           else
             echo "relevant=false" >> "${GITHUB_OUTPUT}"
