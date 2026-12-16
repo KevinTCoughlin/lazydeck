@@ -140,6 +140,24 @@ func TestCommandsBuildExactArgv(t *testing.T) {
 			want:  []string{"sync-logs", "--machine=deck.local", "--name=game", "--directory=/logs"},
 		},
 		{
+			name:  "screenshot",
+			reply: `{"ok":true,"data":{"path":"/shots/deck.png","bytes":3}}`,
+			call: func(c *Client) error {
+				_, err := c.Screenshot(ctx, "deck.local", "deck", "/shots", "Steam Deck")
+				return err
+			},
+			want: []string{"screenshot", "--machine=deck.local", "--directory=/shots", "--prefix=Steam Deck", "--login=deck"},
+		},
+		{
+			name:  "screenshot without login or prefix",
+			reply: `{"ok":true,"data":{"path":"/shots/x.png","bytes":3}}`,
+			call: func(c *Client) error {
+				_, err := c.Screenshot(ctx, "deck.local", "", "/shots", "")
+				return err
+			},
+			want: []string{"screenshot", "--machine=deck.local", "--directory=/shots"},
+		},
+		{
 			name:  "connection info",
 			reply: `{"ok":true,"data":{"address":"10.0.0.2","login":"deck"}}`,
 			call:  func(c *Client) error { _, err := c.ConnectionInfo(ctx, "deck.local", "deck"); return err },
@@ -209,6 +227,15 @@ func TestRunDecodesResults(t *testing.T) {
 		t.Errorf("Discover = %+v", found)
 	}
 
+	f = newFakeUV(t, `{"ok":true,"data":{"path":"/shots/deck_20261215-100000.png","bytes":1234}}`, 0)
+	shot, err := f.client.Screenshot(ctx, "deck.local", "", "/shots", "deck")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shot.Path != "/shots/deck_20261215-100000.png" || shot.Bytes != 1234 {
+		t.Errorf("Screenshot = %+v", shot)
+	}
+
 	f = newFakeUV(t, `{"ok":true,"data":{"battery":50}}`, 0)
 	st, err := f.client.Status(ctx, "deck.local", "")
 	if err != nil {
@@ -233,6 +260,16 @@ func TestRunWrongDataShapeIsAnError(t *testing.T) {
 	}
 	if _, err := f.client.RunCommand(ctx, "deck.local", "", "x"); err == nil {
 		t.Error("RunCommand: expected a decode error")
+	}
+	if _, err := f.client.Screenshot(ctx, "deck.local", "", "/shots", ""); err == nil {
+		t.Error("Screenshot: expected a decode error")
+	}
+	// A success envelope must still say where the file went.
+	for _, reply := range []string{`{"ok":true,"data":null}`, `{"ok":true,"data":{"bytes":5}}`, `{"ok":true,"data":{"path":""}}`} {
+		f = newFakeUV(t, reply, 0)
+		if shot, err := f.client.Screenshot(ctx, "deck.local", "", "/shots", ""); err == nil {
+			t.Errorf("Screenshot(%s) = %+v, want an error", reply, shot)
+		}
 	}
 }
 
@@ -320,6 +357,12 @@ func TestLocalDirectoriesResolveAgainstCallerWorkingDirectory(t *testing.T) {
 	}{
 		{"deploy", func(c *Client, dir string) error { return c.Deploy(ctx, "deck.local", "", "game", dir, false, nil) }, "--directory"},
 		{"sync logs", func(c *Client, dir string) error { return c.SyncLogs(ctx, "deck.local", "", "game", dir) }, "--directory"},
+		{"screenshot", func(c *Client, dir string) error {
+			// The null reply has no path, which Screenshot rejects; only
+			// the argv matters here.
+			_, _ = c.Screenshot(ctx, "deck.local", "", dir, "deck")
+			return nil
+		}, "--directory"},
 	}
 	dirs := map[string]string{
 		"build":      filepath.Join(wd, "build"),
