@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -583,5 +584,18 @@ func TestTruncateCountsCells(t *testing.T) {
 	}
 	if got := truncate("deck", 4); got != "deck" {
 		t.Errorf("a name that fits was changed: %q", got)
+	}
+}
+
+// A huge refresh_interval_seconds used to overflow time.Duration into a
+// negative interval, which ticks at once: devices were refreshed back to
+// back instead of (practically) never.
+func TestHugeRefreshIntervalStaysPositive(t *testing.T) {
+	cli := newTestModel(t, 0).cli
+	for _, seconds := range []int{maxRefreshIntervalSeconds + 1, 9_300_000_000, math.MaxInt} {
+		m := New(cli, &config.Config{RefreshIntervalSeconds: seconds})
+		if m.refreshInterval != maxRefreshIntervalSeconds*time.Second {
+			t.Errorf("refresh_interval_seconds = %d: interval %v, want %v", seconds, m.refreshInterval, maxRefreshIntervalSeconds*time.Second)
+		}
 	}
 }

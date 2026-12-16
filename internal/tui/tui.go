@@ -200,7 +200,10 @@ func NewWithUserConfig(cli *client.Client, cfg *config.Config, path string, user
 	sp.Spinner = spinner.Dot
 	var interval time.Duration
 	if cfg.RefreshIntervalSeconds > 0 {
-		interval = time.Duration(cfg.RefreshIntervalSeconds) * time.Second
+		// Capped, since Duration(n) * time.Second overflows int64 past
+		// about 292 years and went negative: a negative tick fires at
+		// once, so a huge interval refreshed every device back to back.
+		interval = time.Duration(min(cfg.RefreshIntervalSeconds, maxRefreshIntervalSeconds)) * time.Second
 	}
 	customCmdIndex := make(map[string]config.CustomCommand)
 	var customCmds []config.CustomCommand
@@ -298,6 +301,9 @@ func (m Model) Init() tea.Cmd {
 // background, similar to lazygit/lazydocker's auto-refresh (issue #3).
 type autoRefreshTickMsg struct{}
 type initialRefreshMsg struct{}
+
+// maxRefreshIntervalSeconds caps refresh_interval_seconds at a week.
+const maxRefreshIntervalSeconds = 7 * 24 * 60 * 60
 
 func autoRefreshTickCmd(d time.Duration) tea.Cmd {
 	return tea.Tick(d, func(time.Time) tea.Msg { return autoRefreshTickMsg{} })
