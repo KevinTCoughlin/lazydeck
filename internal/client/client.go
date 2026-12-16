@@ -445,6 +445,39 @@ func (c *Client) SyncLogs(ctx context.Context, machine, login, gameID, directory
 	return err
 }
 
+// Screenshot is where cli.py saved a capture of the device's screen.
+type Screenshot struct {
+	Path  string `json:"path"`  // absolute local path of the PNG
+	Bytes int64  `json:"bytes"` // its size
+}
+
+// Screenshot captures the devkit's screen the way Valve's devkit client
+// does (gamescope's SIGUSR2 screenshot, then SFTP; see python/cli.py's
+// cmd_screenshot) and saves it as a PNG in the local directory. prefix
+// (usually the device name) starts the file name; cli.py sanitizes it and
+// never overwrites an existing file. The device must be in Game Mode.
+func (c *Client) Screenshot(ctx context.Context, machine, login, directory, prefix string) (*Screenshot, error) {
+	args := []string{"screenshot", "--machine=" + machine, "--directory=" + localDir(directory)}
+	if prefix != "" {
+		args = append(args, "--prefix="+prefix)
+	}
+	if login != "" {
+		args = append(args, "--login="+login)
+	}
+	data, err := c.run(ctx, args...)
+	if err != nil {
+		return nil, err
+	}
+	var shot Screenshot
+	if err := json.Unmarshal(data, &shot); err != nil {
+		return nil, err
+	}
+	if shot.Path == "" {
+		return nil, fmt.Errorf("cli.py reported a screenshot without a path")
+	}
+	return &shot, nil
+}
+
 // RunCommand executes a single non-interactive command over SSH on the devkit.
 type CommandResult struct {
 	Stdout     string `json:"stdout"`

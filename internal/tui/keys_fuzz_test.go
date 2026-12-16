@@ -24,6 +24,7 @@ var fuzzKeys = []tea.KeyMsg{
 	{Type: tea.KeyRunes, Runes: []rune("?")}, {Type: tea.KeyRunes, Runes: []rune("y")},
 	{Type: tea.KeyRunes, Runes: []rune("n")}, {Type: tea.KeyRunes, Runes: []rune("q")},
 	{Type: tea.KeyRunes, Runes: []rune("p")}, {Type: tea.KeyRunes, Runes: []rune("é")},
+	{Type: tea.KeyRunes, Runes: []rune("c")},
 	{Type: tea.KeyRunes, Runes: []rune("-rf")}, {Type: tea.KeyRunes, Runes: []rune("de")},
 }
 
@@ -36,6 +37,7 @@ func FuzzKeySequence(f *testing.F) {
 	f.Add([]byte{10, 255, 254, 9, 0, 21, 0}, uint8(1))
 	f.Add([]byte{19, 253, 200, 7, 7, 7}, uint8(0))
 	f.Add([]byte{6, 26, 27, 0, 11, 0}, uint8(4))
+	f.Add([]byte{28, 27, 0, 250, 1, 1, 28, 0, 250, 3, 2}, uint8(2))
 	cli := &client.Client{PythonDir: "/nonexistent", UVPath: "/nonexistent/uv"}
 	f.Fuzz(func(t *testing.T, seq []byte, n uint8) {
 		if len(seq) > 400 {
@@ -63,6 +65,14 @@ func FuzzKeySequence(f *testing.F) {
 				i += 2
 			case b == 252 && i+2 < len(seq):
 				msg = statusResultMsg{index: int(seq[i+1]%8) - 1, opID: uint64(seq[i+2] % 8), msg: "online"}
+				i += 2
+			case b == 250 && i+2 < len(seq):
+				shot := &client.Screenshot{Path: "/tmp/shots/deck.png", Bytes: int64(seq[i+2]) << 10}
+				var err error
+				if seq[i+1]%3 == 0 {
+					shot, err = nil, &client.CLIError{Kind: "script-error", Message: "gamescope is not running"}
+				}
+				msg = screenshotResultMsg{index: int(seq[i+1]%8) - 1, opID: uint64(seq[i+2] % 8), shot: shot, err: err}
 				i += 2
 			case b == 251 && i+2 < len(seq):
 				msg = tea.MouseMsg{X: int(seq[i+1]), Y: int(seq[i+2]), Action: tea.MouseActionPress, Button: tea.MouseButton(seq[i+1] % 6)}

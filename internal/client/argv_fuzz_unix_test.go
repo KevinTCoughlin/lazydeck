@@ -52,9 +52,15 @@ func parseCLIArgv(t *testing.T, tokens []string) parsedArgv {
 	return p
 }
 
-// FuzzCLIArgv checks that whatever device, login, game name, directory or
-// remote command a caller passes, each one reaches cli.py as exactly that
-// option's value, never as an option of its own.
+func hasKey(m map[string]string, key string) bool {
+	_, ok := m[key]
+	return ok
+}
+
+// FuzzCLIArgv checks that whatever device, login, game name, directory,
+// screenshot prefix (the name argument) or remote command a caller passes,
+// each one reaches cli.py as exactly that option's value, never as an
+// option of its own.
 func FuzzCLIArgv(f *testing.F) {
 	for _, seed := range [][5]string{
 		{"deck.local", "deck", "Game_1", "/build", "echo hi"},
@@ -114,6 +120,11 @@ func FuzzCLIArgv(f *testing.F) {
 			map[string]string{"machine": machine, "name": name}, nil)
 		check("sync-logs", func() error { return c.SyncLogs(ctx, machine, login, name, dir) },
 			map[string]string{"machine": machine, "name": name, "directory": localDir(dir)}, nil)
+		check("screenshot", func() error { _, err := c.Screenshot(ctx, machine, login, dir, name); return err },
+			map[string]string{"machine": machine, "directory": localDir(dir)}, nil)
+		if p := parseCLIArgv(t, fake.cliArgs(t)); name == "" && hasKey(p.values, "prefix") || name != "" && p.values["prefix"] != name {
+			t.Fatalf("screenshot: --prefix = %q, want %q", p.values["prefix"], name)
+		}
 		check("run", func() error { _, err := c.RunCommand(ctx, machine, login, remote); return err },
 			map[string]string{"machine": machine, "cmd": remote}, nil)
 		gameArgv := []string{remote, "-x", "--argv"}

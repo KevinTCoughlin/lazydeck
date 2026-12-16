@@ -1,7 +1,7 @@
 // Package tui implements the lazydocker-style interactive terminal UI:
 // a panel per configured devkit (Steam Machine / Steam Deck / ...) with
-// keyboard-driven pair / deploy / launch / status-refresh / log-tail /
-// remote-shell actions, each backed by the vendored Python devkit client.
+// keyboard-driven pair / deploy / launch / screenshot / status-refresh /
+// log-tail / remote-shell actions, each backed by the vendored Python devkit client.
 package tui
 
 import (
@@ -63,8 +63,8 @@ func (d deviceState) errorKind() string {
 }
 
 // promptStep drives the small sequential text-input flows used by the
-// deploy / launch / sync-logs / delete keybindings (each may need 1-2 free-form
-// values, e.g. a gameid and a local directory).
+// deploy / launch / sync-logs / delete / screenshot keybindings (each may need
+// 1-2 free-form values, e.g. a gameid and a local directory).
 type promptStep int
 
 const (
@@ -75,6 +75,7 @@ const (
 	promptLogsDir
 	promptDeleteName
 	promptLaunchName
+	promptScreenshotDir
 	// promptDeleteConfirm is a single-keypress (not text-input) yes/no
 	// gate before an actual delete fires. Modeled on lazygit's
 	// default-on confirmation dialogs for destructive actions (e.g.
@@ -101,8 +102,13 @@ type Model struct {
 	promptIndices []int
 
 	// selected tracks multi-selected devices (toggled with space) for batch
-	// deploy / launch / sync-logs / delete. Empty selection means "just the cursor".
+	// deploy / launch / sync-logs / delete / screenshot. Empty selection
+	// means "just the cursor".
 	selected map[int]bool
+
+	// screenshotDir is the directory the last screenshot prompt saved into,
+	// pre-filled the next time so repeated captures are c, enter.
+	screenshotDir string
 
 	spinner spinner.Model
 
@@ -153,7 +159,7 @@ var reservedKeys = map[string]bool{
 	"ctrl+c": true, "q": true, "esc": true,
 	"up": true, "k": true, "down": true, "j": true,
 	"/": true, "s": true, "r": true, " ": true,
-	"d": true, "l": true, "x": true, "g": true, "f": true, "a": true, "o": true,
+	"d": true, "l": true, "x": true, "g": true, "f": true, "a": true, "o": true, "c": true,
 	"?": true, "enter": true,
 }
 
@@ -368,6 +374,25 @@ func launchCmd(parent context.Context, cli *client.Client, index int, opID uint6
 		defer cancel()
 		err := cli.Launch(ctx, dev.Machine, dev.Login, name)
 		return actionDoneMsg{index: index, opID: opID, action: fmt.Sprintf("launch %s", name), err: err}
+	}
+}
+
+type screenshotResultMsg struct {
+	index int
+	opID  uint64
+	shot  *client.Screenshot
+	err   error
+}
+
+// screenshotCmd captures the device's screen into dir. The bridge waits up
+// to 10 s for gamescope to write the PNG, so this deadline covers uv, SSH,
+// that wait and the download.
+func screenshotCmd(parent context.Context, cli *client.Client, index int, opID uint64, dev config.Device, dir string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(parent, time.Minute)
+		defer cancel()
+		shot, err := cli.Screenshot(ctx, dev.Machine, dev.Login, dir, dev.Name)
+		return screenshotResultMsg{index: index, opID: opID, shot: shot, err: err}
 	}
 }
 
@@ -650,6 +675,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case screenshotResultMsg:
+		if !m.finishOp(msg.index, msg.opID) {
+			return m, nil
+		}
+		name := m.devices[msg.index].dev.Name
+		if msg.err != nil {
+			m.log = append(m.log, fmt.Sprintf("%s: screenshot FAILED: %v", name, msg.err))
+			return m, nil
+		}
+		m.log = append(m.log, fmt.Sprintf("%s: screenshot saved to %s (%s)", name, msg.shot.Path, formatBytes(msg.shot.Bytes)))
+		return m, nil
+
 	case listGamesResultMsg:
 		if !m.finishOp(msg.index, msg.opID) {
 			return m, nil
@@ -771,6 +808,15 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.promptIndices = m.targetIndices()
 		return m.startPrompt(promptDeleteName, promptLabel("gameid to delete: ", len(m.promptIndices))), nil
+	case "c":
+		if m.selectedDeviceIndex() < 0 {
+			break
+		}
+		m.promptIndices = m.targetIndices()
+		m = m.startPrompt(promptScreenshotDir, promptLabel("local directory to save screenshots into: ", len(m.promptIndices)))
+		m.input.SetValue(m.screenshotDir)
+		m.input.CursorEnd()
+		return m, nil
 	case "g":
 		i := m.selectedDeviceIndex()
 		if i < 0 {
@@ -1060,7 +1106,7 @@ func (m Model) updatePrompt(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // advancePrompt runs after Enter on a populated prompt: either moves to the
 // next field (e.g. gameid -> directory) or fires the underlying action
 // across every device in m.promptIndices (usually just the cursor, or the
-// multi-selected set if the user pressed space before d/o/l/x).
+// multi-selected set if the user pressed space before d/o/l/x/c).
 func (m Model) advancePrompt(value string) (tea.Model, tea.Cmd) {
 	switch m.step {
 	case promptDeployName:
@@ -1111,6 +1157,22 @@ func (m Model) advancePrompt(value string) (tea.Model, tea.Cmd) {
 			}
 			m.log = append(m.log, fmt.Sprintf("launching %s on %s ...", value, m.devices[i].dev.Name))
 			cmds = append(cmds, m.track(launchCmd(m.commandContext(), m.cli, i, id, m.devices[i].dev, value)))
+		}
+		m.selected = make(map[int]bool)
+		return m, tea.Batch(cmds...)
+	case promptScreenshotDir:
+		m.step = promptNone
+		m.input.Blur()
+		m.screenshotDir = value
+		cmds := make([]tea.Cmd, 0, len(m.promptIndices))
+		for _, i := range m.promptIndices {
+			id, ok := m.beginOp(i)
+			if !ok {
+				m.log = append(m.log, fmt.Sprintf("%s is busy; skipping screenshot", m.devices[i].dev.Name))
+				continue
+			}
+			m.log = append(m.log, fmt.Sprintf("capturing a screenshot of %s ...", m.devices[i].dev.Name))
+			cmds = append(cmds, m.track(screenshotCmd(m.commandContext(), m.cli, i, id, m.devices[i].dev, value)))
 		}
 		m.selected = make(map[int]bool)
 		return m, tea.Batch(cmds...)
@@ -1459,13 +1521,14 @@ var helpKeys = []struct{ key, desc string }{
 	{"↑/k, ↓/j", "move cursor"},
 	{"mouse", "click a device to select it, scroll to move the cursor"},
 	{"/", "fuzzy-filter the device list by name/machine (esc clears)"},
-	{"space", "toggle multi-select (batches d/o/l/x across selection)"},
+	{"space", "toggle multi-select (batches d/o/l/x/c across selection)"},
 	{"s", "refresh status of all devices"},
 	{"r", "register (pair) this workstation's key with the selected device"},
 	{"d", "deploy a build (prompts for gameid + local directory)"},
 	{"o", "launch a deployed title through the device's Steam client (prompts for gameid)"},
 	{"l", "sync logs down for a gameid (prompts for gameid + local directory)"},
 	{"x", "delete a deployed title (prompts for gameid, then y/n confirm)"},
+	{"c", "capture a screenshot of the device's screen (Game Mode; prompts for local directory)"},
 	{"g", "list games deployed on the selected device"},
 	{"f", "mDNS-discover devkits on the LAN (logs results only)"},
 	{"a", "add device wizard: discover + pick + persist + register"},
@@ -1518,6 +1581,23 @@ func (m Model) wizardView() string {
 	}
 	b.WriteString("\n" + helpStyle.Render("↑/↓ select · enter add + register · esc cancel"))
 	return b.String()
+}
+
+// formatBytes renders a file size for the activity log: "512 B", "1.5 KB",
+// "2.3 MB". Negative sizes (never sent by cli.py) render as "0 B".
+func formatBytes(n int64) string {
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d B", max(n, 0))
+	}
+	value, suffix := float64(n)/unit, "KB"
+	for _, next := range []string{"MB", "GB", "TB"} {
+		if value < unit {
+			break
+		}
+		value, suffix = value/unit, next
+	}
+	return fmt.Sprintf("%.1f %s", value, suffix)
 }
 
 // truncate makes s safe to draw (see clean) and cuts it to n terminal cells

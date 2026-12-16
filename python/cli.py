@@ -321,6 +321,125 @@ def cmd_sync_logs(args: argparse.Namespace) -> None:
     emit(True, {"synced_to": str(directory)})
 
 
+# gamescope writes a screenshot to /tmp/gamescope_<timestamp>.png when it
+# gets SIGUSR2. Valve's devkit client (devkit_client.screenshot) uses the
+# same signal and directory for its Screenshot button.
+SCREENSHOT_REMOTE_DIR = "/tmp"
+SCREENSHOT_REMOTE_PATTERN = "gamescope*.png"
+# Valve waits 100 x 0.1 s for the file to appear; so do we.
+SCREENSHOT_TIMEOUT = 10.0
+SCREENSHOT_POLL = 0.1
+
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+# Every complete PNG ends with an empty IEND chunk: zero length, "IEND", CRC.
+PNG_TRAILER = b"\x00\x00\x00\x00IEND\xaeB`\x82"
+
+
+class ScreenshotError(RuntimeError):
+    """The device answered but did not produce a usable screenshot.
+    classify_error maps it, like any RuntimeError, to "script-error"."""
+
+
+def screenshot_prefix(prefix: str | None) -> str:
+    """Turn a device name into a safe file-name prefix.
+
+    The prefix only names the local file, so anything outside
+    [A-Za-z0-9._-] becomes '_', leading dots and dashes are dropped (no
+    hidden files, nothing that reads as an option), and the result is
+    capped at 64 characters. An empty result falls back to "screenshot"."""
+    cleaned = "".join(
+        ch if ch.isascii() and (ch.isalnum() or ch in "._-") else "_" for ch in prefix or ""
+    )
+    cleaned = cleaned.lstrip(".-")[:64]
+    return cleaned or "screenshot"
+
+
+def _reserve_screenshot_path(directory: Path, stem: str):
+    """Create <stem>.png in directory, or <stem>_001.png and so on if that
+    name is taken, and return (path, open file). O_EXCL makes the choice
+    safe when several devices are captured into one directory at once."""
+    for i in range(1000):
+        name = f"{stem}.png" if i == 0 else f"{stem}_{i:03}.png"
+        path = directory / name
+        try:
+            return path, open(path, "xb")
+        except FileExistsError:
+            continue
+    raise FileExistsError(f"no free file name for {stem}.png in {directory}")
+
+
+def _is_complete_png(data: bytes) -> bool:
+    return data.startswith(PNG_SIGNATURE) and data.endswith(PNG_TRAILER)
+
+
+def cmd_screenshot(args: argparse.Namespace) -> None:
+    """Capture the device's screen through gamescope and download it.
+
+    Works the way Valve's devkit client's Screenshot button does: remove
+    old /tmp/gamescope*.png files, send gamescope SIGUSR2, wait for the new
+    file, then fetch it over SFTP. Two differences: gamescope writes the
+    file asynchronously, so a file that isn't a complete PNG yet is fetched
+    again until it is; and the remote copy is removed afterwards so captures
+    don't pile up in the device's tmpfs.
+    """
+    directory = Path(args.directory).expanduser()
+    # Raises FileExistsError (invalid-input) if the path is a file.
+    directory.mkdir(parents=True, exist_ok=True)
+
+    ns = _machine_args(args.machine, args.login)
+    ssh = dk._open_ssh_for_args(ns)
+
+    remote_dir = shlex.quote(SCREENSHOT_REMOTE_DIR)
+    dk._simple_ssh(ssh, f"rm -f {remote_dir}/{SCREENSHOT_REMOTE_PATTERN}", silent=True)
+
+    pids_text, _, pidof_status = dk._simple_ssh(ssh, "pidof gamescope", silent=True)
+    pids = pids_text.split()
+    if pidof_status != 0 or not pids or not all(pid.isdigit() for pid in pids):
+        raise ScreenshotError(
+            "gamescope is not running on the device, so it cannot take a screenshot. "
+            "Switch the device to Game Mode and retry."
+        )
+    _, _, kill_status = dk._simple_ssh(ssh, "kill -USR2 " + " ".join(pids), silent=True)
+    if kill_status != 0:
+        raise ScreenshotError(f"could not signal gamescope (pid {' '.join(pids)}) on the device")
+
+    find = f"find {remote_dir} -maxdepth 1 -type f -name {shlex.quote(SCREENSHOT_REMOTE_PATTERN)}"
+    stem = screenshot_prefix(args.prefix) + "_" + time.strftime("%Y%m%d-%H%M%S")
+    sftp = None
+    local_path = None
+    deadline = time.monotonic() + SCREENSHOT_TIMEOUT
+    try:
+        while True:
+            out_text, _, status = dk._simple_ssh(ssh, find, silent=True)
+            remote_paths = sorted(line for line in out_text.splitlines() if line.strip())
+            if status == 0 and remote_paths:
+                remote_path = remote_paths[-1]
+                if sftp is None:
+                    sftp = ssh.open_sftp()
+                if local_path is None:
+                    local_path, handle = _reserve_screenshot_path(directory, stem)
+                else:
+                    handle = open(local_path, "wb")
+                with handle:
+                    sftp.getfo(remote_path, handle)
+                data = local_path.read_bytes()
+                if _is_complete_png(data):
+                    dk._simple_ssh(ssh, f"rm -f {shlex.quote(remote_path)}", silent=True)
+                    emit(True, {"path": str(local_path.resolve()), "bytes": len(data)})
+                    local_path = None  # keep it
+                    return
+            if time.monotonic() >= deadline:
+                raise ScreenshotError(
+                    f"gamescope did not write a complete screenshot within {SCREENSHOT_TIMEOUT:g} s"
+                )
+            time.sleep(SCREENSHOT_POLL)
+    finally:
+        if local_path is not None:
+            local_path.unlink(missing_ok=True)
+        if sftp is not None:
+            sftp.close()
+
+
 def cmd_shell_command(args: argparse.Namespace) -> None:
     """Run a single remote command over SSH and return its output (non-interactive)."""
     ns = _machine_args(args.machine, args.login)
@@ -404,6 +523,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("sync-logs", cmd_sync_logs)
     sp.add_argument("--name", required=True)
     sp.add_argument("--directory", required=True, help="local directory to receive logs")
+
+    sp = add("screenshot", cmd_screenshot)
+    sp.add_argument("--directory", required=True, help="local directory to save the PNG into")
+    sp.add_argument(
+        "--prefix", default=None, help="file name prefix, usually the device name (sanitized)"
+    )
 
     sp = add("run", cmd_shell_command)
     sp.add_argument("--cmd", required=True, help="remote shell command to execute")

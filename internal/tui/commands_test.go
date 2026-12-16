@@ -164,6 +164,30 @@ func TestCommandConstructorsRunTheBridge(t *testing.T) {
 			},
 		},
 		{
+			name:     "screenshot",
+			replies:  map[string]string{"screenshot": `{"ok":true,"data":{"path":"/tmp/shots/deck_20261215-100000.png","bytes":2048}}`},
+			cmd:      func(c *client.Client) tea.Cmd { return screenshotCmd(ctx, c, 0, 12, dev, "/tmp/shots") },
+			wantArgv: "screenshot --machine=192.0.2.10 --directory=/tmp/shots --prefix=deck --login=deck",
+			check: func(t *testing.T, msg tea.Msg) {
+				got := msg.(screenshotResultMsg)
+				if got.err != nil || got.opID != 12 || got.shot == nil || got.shot.Path != "/tmp/shots/deck_20261215-100000.png" || got.shot.Bytes != 2048 {
+					t.Errorf("screenshotResultMsg = %+v", got)
+				}
+			},
+		},
+		{
+			name:     "screenshot outside Game Mode",
+			replies:  map[string]string{"screenshot": `{"ok":false,"error":"gamescope is not running on the device","error_kind":"script-error"}`},
+			cmd:      func(c *client.Client) tea.Cmd { return screenshotCmd(ctx, c, 0, 13, dev, "/tmp/shots") },
+			wantArgv: "screenshot --machine=192.0.2.10 --directory=/tmp/shots --prefix=deck --login=deck",
+			check: func(t *testing.T, msg tea.Msg) {
+				var cliErr *client.CLIError
+				if got := msg.(screenshotResultMsg); got.shot != nil || !errors.As(got.err, &cliErr) || cliErr.Kind != "script-error" {
+					t.Errorf("screenshotResultMsg = %+v, want a script-error CLIError", got)
+				}
+			},
+		},
+		{
 			name:     "sync-logs failure",
 			replies:  map[string]string{"sync-logs": `{"ok":false,"error":"rsync died"}`},
 			cmd:      func(c *client.Client) tea.Cmd { return syncLogsCmd(ctx, c, 0, 5, dev, "Game_1", "/tmp/logs") },
@@ -339,6 +363,110 @@ func TestLaunchPromptFlow(t *testing.T) {
 	m.Shutdown()
 }
 
+// TestScreenshotPromptFlow covers 'c': a directory prompt, the screenshot
+// for the cursor's device, the saved path in the log, and the directory
+// pre-filled the next time.
+func TestScreenshotPromptFlow(t *testing.T) {
+	uv := newScriptedUV(t, map[string]string{
+		"screenshot": `{"ok":true,"data":{"path":"/tmp/shots/deck_20261215-100000.png","bytes":1536}}`,
+	})
+	m := modelWith(uv.cli, config.Device{Name: "deck", Machine: "192.0.2.10"})
+	m = sendKey(m, "c")
+	if m.step != promptScreenshotDir {
+		t.Fatalf("step = %v after 'c', want promptScreenshotDir", m.step)
+	}
+	if m.input.Value() != "" {
+		t.Errorf("first prompt value = %q, want empty", m.input.Value())
+	}
+	if !strings.Contains(m.View(), "local directory to save screenshots into") {
+		t.Error("footer should show the screenshot prompt")
+	}
+	m, cmd := typeAndEnterCmd(t, m, "/tmp/shots")
+	if m.step != promptNone || cmd == nil || !m.devices[0].busy {
+		t.Fatalf("enter should close the prompt and start a screenshot")
+	}
+	if !slices.Contains(m.log, "capturing a screenshot of deck ...") {
+		t.Errorf("log = %q, want a capturing line", m.log)
+	}
+	updated, next := m.Update(cmd())
+	m = updated.(Model)
+	if next != nil {
+		t.Error("a screenshot should not trigger a status refresh")
+	}
+	if m.devices[0].busy {
+		t.Error("the device should be idle once the screenshot is saved")
+	}
+	if got := uv.calls(t); !slices.Equal(got, []string{"screenshot --machine=192.0.2.10 --directory=/tmp/shots --prefix=deck"}) {
+		t.Errorf("cli.py calls = %q", got)
+	}
+	if want := "deck: screenshot saved to /tmp/shots/deck_20261215-100000.png (1.5 KB)"; !slices.Contains(m.log, want) {
+		t.Errorf("log = %q, want %q", m.log, want)
+	}
+
+	// The next capture offers the same directory, so it is just c, enter.
+	m = sendKey(m, "c")
+	if got := m.input.Value(); got != "/tmp/shots" {
+		t.Fatalf("second prompt value = %q, want the last directory", got)
+	}
+	m, cmd = typeAndEnterCmd(t, m, "")
+	if cmd == nil || !m.devices[0].busy {
+		t.Fatal("enter on the pre-filled directory should start a screenshot")
+	}
+	m.Update(cmd())
+	m.Shutdown()
+}
+
+func TestScreenshotFailureIsLogged(t *testing.T) {
+	m := newTestModel(t, 1)
+	id, _ := m.beginOp(0)
+	updated, cmd := m.Update(screenshotResultMsg{index: 0, opID: id, err: &client.CLIError{Kind: "script-error", Message: "gamescope is not running"}})
+	m = updated.(Model)
+	if cmd != nil || m.devices[0].busy {
+		t.Errorf("failure: cmd=%v busy=%v, want no follow-up and an idle device", cmd != nil, m.devices[0].busy)
+	}
+	if last := m.log[len(m.log)-1]; !strings.HasSuffix(last, ": screenshot FAILED: gamescope is not running") {
+		t.Errorf("log = %q", m.log)
+	}
+	// A stale result (another op now owns the device) changes nothing.
+	id, _ = m.beginOp(0)
+	updated, _ = m.Update(screenshotResultMsg{index: 0, opID: id - 1, shot: &client.Screenshot{Path: "/x.png"}})
+	if got := updated.(Model); !got.devices[0].busy || len(got.log) != len(m.log) {
+		t.Error("a stale screenshot result must not finish the newer operation or log")
+	}
+}
+
+func TestScreenshotEscKeepsLastDirectory(t *testing.T) {
+	m := newTestModel(t, 1)
+	m.screenshotDir = "~/shots"
+	m = sendKey(m, "c")
+	m = sendKey(m, "esc")
+	if m.step != promptNone || m.devices[0].busy {
+		t.Fatal("esc should cancel the screenshot prompt without starting anything")
+	}
+	if m.screenshotDir != "~/shots" {
+		t.Errorf("screenshotDir = %q after esc, want it unchanged", m.screenshotDir)
+	}
+}
+
+func TestFormatBytes(t *testing.T) {
+	for n, want := range map[int64]string{
+		-1: "0 B", 0: "0 B", 1023: "1023 B", 1024: "1.0 KB", 1536: "1.5 KB",
+		5 << 20: "5.0 MB", 3 << 30: "3.0 GB", 1 << 50: "1024.0 TB",
+	} {
+		if got := formatBytes(n); got != want {
+			t.Errorf("formatBytes(%d) = %q, want %q", n, got, want)
+		}
+	}
+}
+
+// TestScreenshotKeyIsReserved: a custom command bound to 'c' must not
+// shadow the built-in screenshot.
+func TestScreenshotKeyIsReserved(t *testing.T) {
+	if !reservedKeys["c"] {
+		t.Fatal("'c' (screenshot) should be a reserved key")
+	}
+}
+
 // TestLaunchKeyIsReserved: a custom command bound to 'o' must not shadow
 // the built-in launch.
 func TestLaunchKeyIsReserved(t *testing.T) {
@@ -375,6 +503,9 @@ func TestBatchPromptsSkipBusyDevices(t *testing.T) {
 		{"o", "b is busy; skipping launch", func(t *testing.T, m Model) Model {
 			return typeAndEnter(t, m, "g")
 		}},
+		{"c", "b is busy; skipping screenshot", func(t *testing.T, m Model) Model {
+			return typeAndEnter(t, m, "/tmp/shots")
+		}},
 		{"x", "b is busy; skipping delete", func(t *testing.T, m Model) Model {
 			m = typeAndEnter(t, m, "g")
 			return sendKey(m, "Y")
@@ -405,7 +536,7 @@ func TestBatchPromptsSkipBusyDevices(t *testing.T) {
 // fleet, rather than indexing past the end.
 func TestKeysWithNoDevicesAreNoOps(t *testing.T) {
 	m := newTestModel(t, 0)
-	for _, key := range []string{"s", "r", " ", "d", "o", "l", "x", "g"} {
+	for _, key := range []string{"s", "r", " ", "d", "o", "l", "x", "c", "g"} {
 		updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)})
 		got := updated.(Model)
 		if cmd != nil || got.step != promptNone || len(got.log) != 0 {

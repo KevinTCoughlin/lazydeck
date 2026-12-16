@@ -317,6 +317,27 @@ so stop a title from the device's Steam UI. `/v1/capabilities` reports
 for how launch works, its error cases, and the `-` caveat it shares with
 deploy.
 
+### Screenshots
+
+Press `c` to capture what the device's screen shows right now, for example
+to check that a title you just launched with `o` actually came up, or to
+grab a bug-report or store screenshot without touching the Deck. LazyDeck
+asks for a local directory and saves a PNG named after the device, such as
+`Steam_Deck_20261215-101500.png`. It never overwrites an existing file;
+a name that's taken gets `_001`, `_002`, and so on. With several devices
+selected (`space`), each one is captured into the same directory. The
+prompt offers the last directory until you quit, so the next capture is
+`c`, `enter`.
+
+This works the way the Screenshot button in Valve's devkit client does:
+LazyDeck sends gamescope `SIGUSR2`, waits up to 10 seconds for it to write
+`/tmp/gamescope_*.png`, and downloads the file over SFTP. LazyDeck also
+waits until the file is a complete PNG before keeping it, and deletes the
+device's copy afterwards so captures don't pile up in its RAM-backed
+`/tmp`. gamescope only runs in **Game Mode**. In Desktop Mode the capture
+fails with "gamescope is not running". To capture from a script, run
+`just cli screenshot --machine <host> --directory <dir>`.
+
 ### Custom keybindings/commands (config.yml)
 
 Optionally edit `~/.config/lazydeck/config.yml` (created for you on first
@@ -337,7 +358,7 @@ customCommands:
 Commands run via `sh -c` and may reference `{{.Name}}`, `{{.Machine}}`, and
 `{{.Login}}` from the targeted device. LazyDeck passes those values as
 positional shell arguments rather than source text, so device fields cannot
-inject additional shell commands. Like `d`/`o`/`l`/`x`, a custom command runs against
+inject additional shell commands. Like `d`/`o`/`l`/`x`/`c`, a custom command runs against
 every multi-selected device (`space`) if any are selected, otherwise just
 the one under the cursor. Keys that collide with a built-in binding (see
 the table below) are ignored so custom commands can never shadow lazydeck's
@@ -404,13 +425,14 @@ podman. Set `CONTAINER_ENGINE=docker` (or pass the engine, e.g.
 | `↓`/`j`   | next device                                                  |
 | mouse     | click a device to select it, scroll wheel to move the cursor |
 | `/`       | fuzzy-filter the device list by name/machine (`esc` clears)  |
-| `space`   | toggle multi-select (batches `d`/`o`/`l`/`x` across the selection)|
+| `space`   | toggle multi-select (batches `d`/`o`/`l`/`x`/`c` across the selection)|
 | `s`       | refresh status for all devices                               |
 | `r`       | register/pair the selected device                            |
 | `d`       | deploy — prompts for gameid, then local build directory      |
 | `o`       | launch a deployed title through the device's Steam client — prompts for gameid |
 | `l`       | sync-logs — prompts for gameid, then local directory to save |
 | `x`       | delete a previously deployed title — prompts for gameid, then a `y`/`n` confirmation (no undo) |
+| `c`       | capture a screenshot of the device's screen (Game Mode) — prompts for a local directory |
 | `g`       | list games currently deployed on the selected device          |
 | `f`       | find devkits on the LAN via mDNS/Bonjour (~4s scan, logs only)|
 | `a`       | add-device wizard — discover, pick, persist to devices.toml, register |
@@ -419,7 +441,7 @@ podman. Set `CONTAINER_ENGINE=docker` (or pass the engine, e.g.
 | `esc`     | cancel an in-progress prompt / wizard                        |
 | `q`       | quit                                                         |
 
-Selecting one or more devices with `space` before pressing `d`/`o`/`l`/`x` runs
+Selecting one or more devices with `space` before pressing `d`/`o`/`l`/`x`/`c` runs
 that operation across every selected device at once — the lazydocker-style
 "batch operation on the fleet" workflow.
 
@@ -434,7 +456,8 @@ uv run --no-dev --project python python cli.py <subcommand> --machine <host> [..
 `cli.py` imports the vendored `devkit_client` package and calls the same
 functions Valve's GUI calls (`register`, `steamos_get_status`, `list_games`,
 `new_or_ensure_game`, `sync_logs`, `delete_title`), plus Valve's on-device
-`steam-devkit-rpc run-game` for launch, each wrapped to emit a
+`steam-devkit-rpc run-game` for launch and the gamescope `SIGUSR2` capture
+Valve's `screenshot` uses, each wrapped to emit a
 single JSON envelope (`{"ok": true, "data": ...}` or
 `{"ok": false, "error": ..., "error_kind": ...}`) that the Go side parses.
 

@@ -435,6 +435,251 @@ class LaunchTests(unittest.TestCase):
 
 
 
+def _tiny_png() -> bytes:
+    """A valid 1x1 PNG, built by hand so the tests need no image library."""
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, body: bytes) -> bytes:
+        crc = zlib.crc32(kind + body) & 0xFFFFFFFF
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", crc)
+
+    ihdr = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
+    return (
+        cli.PNG_SIGNATURE
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", zlib.compress(b"\x00\xff\x00\x00"))
+        + chunk(b"IEND", b"")
+    )
+
+
+TINY_PNG = _tiny_png()
+
+# Stands in for gamescope: on SIGUSR2 it writes a PNG into the directory it
+# was given, the way gamescope writes /tmp/gamescope_<timestamp>.png.
+FAKE_GAMESCOPE = r"""
+import signal, sys, time
+from pathlib import Path
+
+outdir, mode, png_path, ready = Path(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
+png = Path(png_path).read_bytes()
+shots = 0
+
+def shoot(signum, frame):
+    global shots
+    if mode == "silent":
+        return
+    shots += 1
+    target = outdir / f"gamescope_2026-12-15_10-00-0{shots}.png"
+    if mode == "partial":
+        target.write_bytes(png[: len(png) // 2])
+        time.sleep(0.4)
+    if mode == "garbage":
+        target.write_bytes(b"not a png at all")
+        return
+    target.write_bytes(png)
+
+signal.signal(signal.SIGUSR2, shoot)
+Path(ready).write_text("ready")
+while True:
+    time.sleep(0.05)
+"""
+
+
+class _LocalSFTP:
+    def __init__(self, ssh: "ScreenshotSSH"):
+        self.ssh = ssh
+        self.closed = False
+
+    def getfo(self, remote_path: str, handle) -> int:
+        self.ssh.fetched.append(remote_path)
+        data = Path(remote_path).read_bytes()
+        handle.write(data)
+        return len(data)
+
+    def close(self):
+        self.closed = True
+
+
+class ScreenshotSSH(LocalSSH):
+    """LocalSSH plus the SFTP download cmd_screenshot uses."""
+
+    def __init__(self, home: Path):
+        super().__init__(home)
+        self.fetched: list[str] = []
+        self.sftp: _LocalSFTP | None = None
+
+    def open_sftp(self):
+        self.sftp = _LocalSFTP(self)
+        return self.sftp
+
+
+class ScreenshotTests(unittest.TestCase):
+    """cmd_screenshot with SSH run locally, a fake `pidof` and a fake
+    gamescope process that answers SIGUSR2 by writing a PNG. No device."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.home = self.tmp / "home"
+        self.home.mkdir()
+        self.ssh = ScreenshotSSH(self.home)
+        self.remote = self.tmp / "device tmp"
+        self.remote.mkdir()
+        self.out = self.tmp / "shots"
+        self.pidfile = self.tmp / "gamescope.pid"
+        pidof = self.tmp / "bin" / "pidof"
+        pidof.write_text(
+            "#!/bin/sh\n"
+            f"[ \"$1\" = gamescope ] && [ -f '{self.pidfile}' ] && cat '{self.pidfile}' || exit 1\n"
+        )
+        pidof.chmod(0o755)
+        for name, value in [
+            ("SCREENSHOT_REMOTE_DIR", str(self.remote)),
+            ("SCREENSHOT_TIMEOUT", 2.0),
+            ("SCREENSHOT_POLL", 0.05),
+        ]:
+            patcher = mock.patch.object(cli, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def start_gamescope(self, mode: str):
+        script = self.tmp / "fake_gamescope.py"
+        script.write_text(FAKE_GAMESCOPE)
+        png = self.tmp / "tiny.png"
+        png.write_bytes(TINY_PNG)
+        ready = self.tmp / "ready"
+        proc = subprocess.Popen(
+            [sys.executable, str(script), str(self.remote), mode, str(png), str(ready)]
+        )
+        self.addCleanup(proc.wait, 5)
+        self.addCleanup(proc.kill)
+        deadline = time.monotonic() + 10
+        while not ready.exists():
+            if time.monotonic() > deadline:
+                self.fail("fake gamescope did not start")
+            time.sleep(0.02)
+        self.pidfile.write_text(f"{proc.pid}\n")
+        return proc
+
+    def capture(self, *extra: str):
+        with (
+            mock.patch.object(cli.dk, "_open_ssh_for_args", return_value=self.ssh),
+            contextlib.redirect_stdout(io.StringIO()) as output,
+        ):
+            code = cli.main(
+                ["screenshot", "--machine=steamdeck.local", f"--directory={self.out}", *extra]
+            )
+        return code, json.loads(output.getvalue())
+
+    def test_success_downloads_png_and_cleans_up_the_device(self):
+        self.start_gamescope("ok")
+        stale = self.remote / "gamescope_2020-01-01_00-00-00.png"
+        stale.write_bytes(b"an old capture")
+        code, payload = self.capture("--prefix=Steam Deck")
+        self.assertEqual(code, 0, payload)
+        path = Path(payload["data"]["path"])
+        self.assertTrue(path.is_absolute())
+        self.assertEqual(path.parent, self.out.resolve())
+        self.assertRegex(path.name, r"^Steam_Deck_\d{8}-\d{6}\.png$")
+        self.assertEqual(path.read_bytes(), TINY_PNG)
+        self.assertEqual(payload["data"]["bytes"], len(TINY_PNG))
+        # The stale capture was removed before signalling, so it was never
+        # mistaken for the new one, and the new one was removed after.
+        self.assertEqual(list(self.remote.iterdir()), [])
+        self.assertTrue(self.ssh.sftp is not None and self.ssh.sftp.closed)
+
+    def test_partial_file_is_fetched_again_until_complete(self):
+        self.start_gamescope("partial")
+        code, payload = self.capture()
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(Path(payload["data"]["path"]).read_bytes(), TINY_PNG)
+        self.assertGreaterEqual(len(self.ssh.fetched), 2, self.ssh.fetched)
+        self.assertEqual(len(list(self.out.iterdir())), 1)
+
+    def test_existing_files_are_never_overwritten(self):
+        self.start_gamescope("ok")
+        self.out.mkdir()
+        with mock.patch.object(cli.time, "strftime", return_value="20261215-100000"):
+            taken = self.out / "deck_20261215-100000.png"
+            taken.write_bytes(b"keep me")
+            code, payload = self.capture("--prefix=deck")
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(Path(payload["data"]["path"]).name, "deck_20261215-100000_001.png")
+        self.assertEqual(taken.read_bytes(), b"keep me")
+
+    def test_gamescope_not_running_is_a_clear_script_error(self):
+        code, payload = self.capture()
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["error_kind"], "script-error")
+        self.assertIn("gamescope is not running", payload["error"])
+        self.assertIn("Game Mode", payload["error"])
+        self.assertFalse(any(c.startswith("kill") for c in self.ssh.commands), self.ssh.commands)
+
+    def test_non_numeric_pidof_output_is_never_passed_to_kill(self):
+        self.pidfile.write_text("1; touch pwned\n")
+        code, payload = self.capture()
+        self.assertEqual(code, 1)
+        self.assertIn("gamescope is not running", payload["error"])
+        self.assertFalse(any(c.startswith("kill") for c in self.ssh.commands), self.ssh.commands)
+
+    def test_timeout_leaves_no_partial_local_file(self):
+        self.start_gamescope("silent")
+        code, payload = self.capture()
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["error_kind"], "script-error")
+        self.assertIn("did not write a complete screenshot", payload["error"])
+        self.assertEqual(list(self.out.iterdir()), [])
+
+    def test_a_file_that_never_becomes_a_png_times_out_and_is_removed(self):
+        self.start_gamescope("garbage")
+        code, payload = self.capture()
+        self.assertEqual(code, 1)
+        self.assertIn("did not write a complete screenshot", payload["error"])
+        self.assertEqual(list(self.out.iterdir()), [])
+
+    def test_directory_that_is_a_file_is_invalid_input_before_ssh(self):
+        self.out.write_text("not a directory")
+        code, payload = self.capture()
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["error_kind"], "invalid-input")
+        self.assertEqual(self.ssh.commands, [])
+
+    def test_prefix_is_sanitized(self):
+        cases = {
+            None: "screenshot",
+            "": "screenshot",
+            "deck": "deck",
+            "Steam Deck": "Steam_Deck",
+            "../../etc/passwd": "_.._etc_passwd",
+            "..hidden": "hidden",
+            "-rf": "rf",
+            "Café\n": "Caf__",
+            "x" * 100: "x" * 64,
+            "...": "screenshot",
+        }
+        for raw, want in cases.items():
+            with self.subTest(raw=raw):
+                got = cli.screenshot_prefix(raw)
+                self.assertEqual(got, want)
+                self.assertNotIn("/", got)
+                self.assertFalse(got.startswith((".", "-")))
+
+    def test_png_completeness(self):
+        self.assertTrue(cli._is_complete_png(TINY_PNG))
+        self.assertFalse(cli._is_complete_png(TINY_PNG[:-1]))
+        self.assertFalse(cli._is_complete_png(TINY_PNG[1:]))
+        self.assertFalse(cli._is_complete_png(b""))
+
+    def test_parser_accepts_screenshot(self):
+        parsed = cli.build_parser().parse_args(
+            ["screenshot", "--machine=deck", "--login=deck", "--directory=-shots", "--prefix=-x"]
+        )
+        self.assertIs(parsed.func, cli.cmd_screenshot)
+        self.assertEqual(parsed.directory, "-shots")
+        self.assertEqual(parsed.prefix, "-x")
+
+
 class DashValueParsingTests(unittest.TestCase):
     """The Go client passes every value as one --flag=value token, so a
     value starting with '-' reaches the command's own validation instead of
