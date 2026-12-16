@@ -474,11 +474,26 @@ func sshArgs(info *client.ConnectionInfo) []string {
 	return []string{
 		"-i", info.KeyPath,
 		"-o", "IdentitiesOnly=yes",
-		"-o", "UserKnownHostsFile=" + info.KnownHostsPath,
+		"-o", "UserKnownHostsFile=" + sshConfigPath(info.KnownHostsPath),
 		"-o", "StrictHostKeyChecking=" + strict,
 		"--",
 		info.Login + "@" + info.Address,
 	}
+}
+
+// sshConfigPath quotes a file path for an ssh -o option. ssh parses
+// "-o Key=value" like a line of ssh_config: it splits the value at
+// whitespace (UserKnownHostsFile takes several files), honours quotes and
+// backslash escapes, and expands %-tokens. Unquoted, macOS's
+// "~/Library/Application Support/steamos-devkit/known_hosts" became the two
+// files ".../Application" and "Support/...", so the interactive shell never
+// saw the host keys lazydeck pins (LAZYDECK_SSH_STRICT) and wrote new ones
+// to a stray ~/Library/Application file.
+func sshConfigPath(path string) string {
+	path = strings.ReplaceAll(path, `\`, `\\`)
+	path = strings.ReplaceAll(path, `"`, `\"`)
+	path = strings.ReplaceAll(path, "%", "%%")
+	return `"` + path + `"`
 }
 
 type shellExitedMsg struct {
