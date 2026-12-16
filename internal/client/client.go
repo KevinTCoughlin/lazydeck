@@ -171,9 +171,29 @@ func (c *Client) uvArgs(args ...string) []string {
 // always showing the real underlying command it's about to run rather than
 // only a human-friendly paraphrase — useful for trust/debugging when an
 // operation (like delete) touches real hardware over SSH.
+//
+// Each word is shell-quoted when it needs to be, so the preview reads as the
+// argv it stands for and is safe to paste into a shell: a game name such as
+// "x; rm -rf ~" shows as '--name=x; rm -rf ~', one word, not a second
+// command.
 func (c *Client) Preview(args ...string) string {
 	full := c.uvArgs(args...)
-	return "uv " + strings.Join(full, " ")
+	words := make([]string, 0, len(full)+1)
+	words = append(words, "uv")
+	for _, arg := range full {
+		words = append(words, shellQuote(arg))
+	}
+	return strings.Join(words, " ")
+}
+
+// shellQuote returns s as one POSIX shell word: unchanged if it is made only
+// of characters no shell treats specially, otherwise in single quotes (with
+// each embedded single quote closed, escaped and reopened).
+func shellQuote(s string) string {
+	if s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_@%+=:,./-") == "" {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // run invokes `uv run --no-dev --project PythonDir python cli.py <args...>`
