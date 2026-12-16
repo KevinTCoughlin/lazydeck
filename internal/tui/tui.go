@@ -200,7 +200,10 @@ func NewWithUserConfig(cli *client.Client, cfg *config.Config, path string, user
 	sp.Spinner = spinner.Dot
 	var interval time.Duration
 	if cfg.RefreshIntervalSeconds > 0 {
-		interval = time.Duration(cfg.RefreshIntervalSeconds) * time.Second
+		// Capped, since Duration(n) * time.Second overflows int64 past
+		// about 292 years and went negative: a negative tick fires at
+		// once, so a huge interval refreshed every device back to back.
+		interval = time.Duration(min(cfg.RefreshIntervalSeconds, maxRefreshIntervalSeconds)) * time.Second
 	}
 	customCmdIndex := make(map[string]config.CustomCommand)
 	var customCmds []config.CustomCommand
@@ -298,6 +301,9 @@ func (m Model) Init() tea.Cmd {
 // background, similar to lazygit/lazydocker's auto-refresh (issue #3).
 type autoRefreshTickMsg struct{}
 type initialRefreshMsg struct{}
+
+// maxRefreshIntervalSeconds caps refresh_interval_seconds at a week.
+const maxRefreshIntervalSeconds = 7 * 24 * 60 * 60
 
 func autoRefreshTickCmd(d time.Duration) tea.Cmd {
 	return tea.Tick(d, func(time.Time) tea.Msg { return autoRefreshTickMsg{} })
@@ -474,11 +480,26 @@ func sshArgs(info *client.ConnectionInfo) []string {
 	return []string{
 		"-i", info.KeyPath,
 		"-o", "IdentitiesOnly=yes",
-		"-o", "UserKnownHostsFile=" + info.KnownHostsPath,
+		"-o", "UserKnownHostsFile=" + sshConfigPath(info.KnownHostsPath),
 		"-o", "StrictHostKeyChecking=" + strict,
 		"--",
 		info.Login + "@" + info.Address,
 	}
+}
+
+// sshConfigPath quotes a file path for an ssh -o option. ssh parses
+// "-o Key=value" like a line of ssh_config: it splits the value at
+// whitespace (UserKnownHostsFile takes several files), honours quotes and
+// backslash escapes, and expands %-tokens. Unquoted, macOS's
+// "~/Library/Application Support/steamos-devkit/known_hosts" became the two
+// files ".../Application" and "Support/...", so the interactive shell never
+// saw the host keys lazydeck pins (LAZYDECK_SSH_STRICT) and wrote new ones
+// to a stray ~/Library/Application file.
+func sshConfigPath(path string) string {
+	path = strings.ReplaceAll(path, `\`, `\\`)
+	path = strings.ReplaceAll(path, `"`, `\"`)
+	path = strings.ReplaceAll(path, "%", "%%")
+	return `"` + path + `"`
 }
 
 type shellExitedMsg struct {
@@ -553,6 +574,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
+		m.input.Width = m.promptInputWidth()
+		// "/", the text, the cursor cell and a spare column.
+		m.filterInput.Width = max(8, min(40, m.width-3))
 		return m, nil
 
 	case spinner.TickMsg:
@@ -1078,8 +1102,33 @@ func (m Model) startPrompt(step promptStep, placeholder string) Model {
 	m.step = step
 	m.input.SetValue("")
 	m.input.Placeholder = placeholder
+	m.input.Width = m.promptInputWidth()
 	m.input.Focus()
 	return m
+}
+
+// minInputWidth is the fewest cells the prompt's text field gets, even
+// when its label has to be cut to make room.
+const minInputWidth = 16
+
+// promptInputWidth sizes the prompt's text field to what the footer line
+// has left after the label, so the end of a long path and the cursor stay
+// on screen. The field scrolls horizontally within that width. It was a
+// fixed 60 cells, which with a 40-cell label overflowed an 80-column
+// terminal.
+func (m Model) promptInputWidth() int {
+	return max(minInputWidth, m.viewWidth()-m.promptLabelWidth()-promptChrome)
+}
+
+// promptChrome is the footer line's cells besides the label and the text:
+// a space, the field's "> " prompt, the cursor cell past the end of the
+// text, and one column to spare.
+const promptChrome = 5
+
+// promptLabelWidth is how many cells the prompt's label gets: all it needs,
+// or what is left after minInputWidth for the text.
+func (m Model) promptLabelWidth() int {
+	return max(2, min(lipgloss.Width(m.input.Placeholder), m.viewWidth()-minInputWidth-promptChrome))
 }
 
 func (m Model) updatePrompt(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -1332,10 +1381,14 @@ func (m Model) panelLayout(header, footer string) panelGeometry {
 		}
 	}
 
+	// Three stacked panels need 3 lines each for their borders and title.
+	// Their floor used to be 6 lines each, which on a terminal shorter
+	// than about 22 lines made the view taller than the screen, and Bubble
+	// Tea then dropped the header off the top.
 	usableHeight := max(9, bodyHeight)
-	deviceHeight := max(6, usableHeight*40/100)
-	detailHeight := max(6, usableHeight*30/100)
-	logHeight := max(6, usableHeight-deviceHeight-detailHeight)
+	deviceHeight := max(3, usableHeight*40/100)
+	detailHeight := max(3, usableHeight*30/100)
+	logHeight := max(3, usableHeight-deviceHeight-detailHeight)
 	return panelGeometry{
 		deviceWidth: width, detailWidth: width, logWidth: width,
 		deviceHeight: deviceHeight, detailHeight: detailHeight, logHeight: logHeight,
@@ -1348,9 +1401,20 @@ func (m Model) headerView() string {
 		return header + "\n" + promptStyle.Render(m.filterInput.View())
 	}
 	if m.filterQuery != "" {
-		return header + "\n" + promptStyle.Render("/"+m.filterQuery) + dimStyle.Render("  (esc to clear)")
+		hint := "  (esc to clear)"
+		query := truncate("/"+m.filterQuery, max(1, m.viewWidth()-lipgloss.Width(hint)-1))
+		return header + "\n" + promptStyle.Render(query) + dimStyle.Render(hint)
 	}
 	return header
+}
+
+// viewWidth is the terminal width, or the width the layout assumes before
+// the first WindowSizeMsg.
+func (m Model) viewWidth() int {
+	if m.width <= 0 {
+		return 120
+	}
+	return m.width
 }
 
 func (m Model) headerHeight() int {
@@ -1359,16 +1423,23 @@ func (m Model) headerHeight() int {
 
 func (m Model) footerView() string {
 	if m.step == promptDeleteConfirm {
-		label := fmt.Sprintf("Delete %s from %d device(s)? This cannot be undone.", m.pendingName, len(m.promptIndices))
-		return promptStyle.Render(label) + "\n" + helpStyle.Render("y confirm · any other key cancels")
+		// The game name is shortened, never the warning after it.
+		rest := fmt.Sprintf(" from %d device(s)? This cannot be undone.", len(m.promptIndices))
+		name := truncate(m.pendingName, max(1, m.viewWidth()-lipgloss.Width("Delete "+rest)-1))
+		return promptStyle.Render(truncate("Delete "+name+rest, m.viewWidth()-1)) + "\n" + helpStyle.Render("y confirm · any other key cancels")
 	}
 	if m.step != promptNone {
-		return promptStyle.Render(m.input.Placeholder) + " " + m.input.View() + "\n" + helpStyle.Render("enter confirm · esc cancel")
+		label := m.input.Placeholder
+		if cells := m.promptLabelWidth(); lipgloss.Width(label) > cells {
+			label = truncate(label, cells-1) // the ellipsis takes the last cell
+		}
+		return promptStyle.Render(label) + " " + m.input.View() + "\n" + helpStyle.Render("enter confirm · esc cancel")
 	}
-	if m.width > 0 && m.width < 100 {
-		return helpStyle.Render("? help · ↑/↓ select · / filter · s refresh · q quit")
+	help := "? help · ↑/↓ select · / filter · space multi-select · a add device · s refresh · enter shell · q quit"
+	if lipgloss.Width(help) > m.viewWidth() {
+		help = truncate("? help · ↑/↓ select · / filter · s refresh · q quit", m.viewWidth()-1)
 	}
-	return helpStyle.Render("? help · ↑/↓ select · / filter · space multi-select · a add device · s refresh · enter shell · q quit")
+	return helpStyle.Render(help)
 }
 
 func renderPanel(title, content string, width, height int) string {
@@ -1409,7 +1480,7 @@ func (m Model) devicePanel(width, height int) string {
 		return renderPanel("DEVICES", dimStyle.Render("No devices configured.\nPress 'a' to discover one."), width, height)
 	}
 	if len(visible) == 0 {
-		return renderPanel("DEVICES", dimStyle.Render("No matches for "+strconv.Quote(m.filterQuery)), width, height)
+		return renderPanel("DEVICES", dimStyle.Render(truncate("No matches for "+strconv.Quote(m.filterQuery), width-3)), width, height)
 	}
 
 	start, end := m.deviceWindow(len(visible))
@@ -1461,7 +1532,8 @@ func (m Model) detailPanel(width, height int) string {
 	// The spinner is added after truncate, which would otherwise show any
 	// styling the spinner carries as text.
 	if device.busy {
-		status = m.spinner.View() + " " + truncate(status, valueWidth-2)
+		spin := m.spinner.View() + " "
+		status = spin + truncate(status, max(1, valueWidth-lipgloss.Width(spin)-1))
 	} else {
 		status = truncate(status, valueWidth)
 	}
@@ -1479,7 +1551,7 @@ func (m Model) detailPanel(width, height int) string {
 		lines = append(lines, dimStyle.Render("Error")+"    "+errStyle.Render(truncate(device.lastErr.Error(), valueWidth)))
 	}
 	if len(m.selected) > 0 {
-		lines = append(lines, "", dimStyle.Render(fmt.Sprintf("%d device(s) selected for batch actions", len(m.targetIndices()))))
+		lines = append(lines, "", dimStyle.Render(truncate(fmt.Sprintf("%d device(s) selected for batch actions", len(m.targetIndices())), width-3)))
 	}
 	return renderPanel("DETAIL", strings.Join(lines, "\n"), width, height)
 }
@@ -1540,11 +1612,12 @@ var helpKeys = []struct{ key, desc string }{
 func (m Model) helpView() string {
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("lazydeck — keybindings") + "\n\n")
+	descWidth := max(1, m.viewWidth()-14)
 	for _, k := range helpKeys {
-		fmt.Fprintf(&b, "  %-10s %s\n", k.key, k.desc)
+		fmt.Fprintf(&b, "  %-10s %s\n", k.key, truncate(k.desc, descWidth))
 	}
 	for _, command := range m.customCmds {
-		fmt.Fprintf(&b, "  %-10s %s\n", command.Key, "custom: "+command.Name)
+		fmt.Fprintf(&b, "  %-10s %s\n", truncate(command.Key, 10), truncate("custom: "+command.Name, descWidth))
 	}
 	b.WriteString("\n" + helpStyle.Render("press any key to go back"))
 	return b.String()
@@ -1577,7 +1650,8 @@ func (m Model) wizardView() string {
 			style = selectedStyle
 		}
 		// Names and addresses come from mDNS, so from anything on the LAN.
-		b.WriteString(style.Render(fmt.Sprintf("%s%-24s %s:%d", cursor, clean(d.Name), clean(d.Address), d.Port)) + "\n")
+		line := fmt.Sprintf("%s%-24s %s:%d", cursor, clean(d.Name), clean(d.Address), d.Port)
+		b.WriteString(style.Render(truncate(line, m.viewWidth()-1)) + "\n")
 	}
 	b.WriteString("\n" + helpStyle.Render("↑/↓ select · enter add + register · esc cancel"))
 	return b.String()

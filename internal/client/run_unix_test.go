@@ -345,7 +345,8 @@ func readLines(t *testing.T, path string) []string {
 // cli.py runs with the Python runtime's directory as its working directory,
 // so a relative --directory has to be resolved against lazydeck's own
 // working directory first, or "./build" deploys (and "logs" syncs into) a
-// path inside the bundled runtime. "~" is left for cli.py to expand.
+// path inside the bundled runtime. "~" and "~user" are left for cli.py to
+// expand.
 func TestLocalDirectoriesResolveAgainstCallerWorkingDirectory(t *testing.T) {
 	ctx := context.Background()
 	wd := t.TempDir()
@@ -369,6 +370,11 @@ func TestLocalDirectoriesResolveAgainstCallerWorkingDirectory(t *testing.T) {
 		"./out/logs": filepath.Join(wd, "out", "logs"),
 		"/abs/build": "/abs/build",
 		"~/build":    "~/build",
+		"~":          "~",
+		// Not a user: a directory named "~old" here. cli.py's expanduser
+		// used to fail on it with "Could not determine home directory".
+		"~no_such_user_lazydeck/shots": filepath.Join(wd, "~no_such_user_lazydeck", "shots"),
+		"~root/build":                  "~root/build",
 	}
 	for _, c := range cases {
 		for in, want := range dirs {

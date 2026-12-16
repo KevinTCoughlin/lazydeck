@@ -46,6 +46,7 @@ import string
 import subprocess
 import time
 import unicodedata
+import http.client
 import urllib
 import urllib.parse
 import urllib.request
@@ -1033,24 +1034,34 @@ def resolve_machine(name, devkit1=(), login=None, need_login=True,
                 request,
                 timeout=REQUEST_TIMEOUT
                 )
-        except socket.error as e:
+        # lazydeck: HTTPException too: a service that doesn't speak HTTP
+        # (BadStatusLine) is no answer either.
+        except (socket.error, http.client.HTTPException) as e:
             pass
         else:
-            json_object = json.load(result)
+            json_object = _read_properties(result)
             logger.debug('-> %r', json_object)
 
             if 'settings' in json_object:
-                machine.settings = json.loads(json_object['settings'])
+                try:
+                    machine.settings = json.loads(json_object['settings'])
+                except (TypeError, ValueError) as e:
+                    logger.warning('ignoring malformed devkit settings: %s', e)
 
             if 'devkit1' in json_object:
                 devkit1 = json_object['devkit1']
 
                 if isinstance(devkit1, str):
                     machine.devkit1 = (devkit1,)
-                else:
+                elif isinstance(devkit1, list) and all(isinstance(a, str) for a in devkit1):
                     machine.devkit1 = tuple(devkit1)
+                else:
+                    logger.warning('ignoring malformed devkit1 entry point %r', devkit1)
 
-            if 'login' in json_object:
+            # lazydeck: a login given on the command line (devices.toml's
+            # login) is an override, so the device's own answer only fills
+            # it in when none was given, as the mDNS TXT path above does.
+            if 'login' in json_object and machine.login is None:
                 machine.login = json_object['login']
 
     # Backwards compatibility
@@ -1069,12 +1080,26 @@ def resolve_machine(name, devkit1=(), login=None, need_login=True,
             logger.error(
                 "Additional output: %s",
                 e.file.read().decode('utf-8', 'replace'))
-        except socket.error as e:
+        except (socket.error, http.client.HTTPException) as e:
             logger.error(
                 "Unable to connect to devkit on that address. "
                 "Check the devkit is running: %s", e)
         else:
-            machine.login = result.read().decode('utf-8', 'strict').strip()
+            try:
+                machine.login = result.read(MAX_PROPERTIES_BYTES).decode('utf-8', 'strict').strip()
+            except (OSError, http.client.HTTPException, UnicodeDecodeError) as e:
+                logger.error("Could not read the devkit's /login-name answer: %s", e)
+
+    # lazydeck: with no login from the device or the command line, paramiko
+    # would log in as the local user and rsync would get "None@host", which
+    # fail later as a misleading auth error. Say what is missing instead.
+    if machine.login is None and need_login:
+        raise LoginUnknownError(
+            f'could not get the login name from the devkit service at '
+            f'{machine.address}:{machine.http_port} (no /properties.json or '
+            f'/login-name answer); check that the device is in developer mode, '
+            f'or set login for it in devices.toml'
+        )
 
     # lazydeck: the login can come from the device itself (mDNS TXT record,
     # /properties.json, /login-name), and it ends up as the user part of
@@ -1084,6 +1109,44 @@ def resolve_machine(name, devkit1=(), login=None, need_login=True,
     # isn't a plain user name before it reaches a command line.
     check_login(machine.login)
     return machine
+
+
+# lazydeck: /properties.json is a few hundred bytes; anything past this is
+# not a devkit answering.
+MAX_PROPERTIES_BYTES = 64 * 1024
+
+
+class LoginUnknownError(ConnectionError):
+    """Neither the command line nor the device supplied a login. (Added by
+    lazydeck.) A ConnectionError, so cli.py reports it as "unreachable":
+    the devkit service did not answer."""
+
+
+def _read_properties(result):
+    """Decode a /properties.json answer into a dict. (Added by lazydeck.)
+
+    Something other than a devkit can answer on the devkit port (a web
+    server on the wrong address, a captive portal), and a broken devkit can
+    send a cut-off or oversized body. Anything that is not a JSON object of
+    at most MAX_PROPERTIES_BYTES counts as no properties, so resolution
+    falls through to /login-name, as it does when the request fails."""
+    try:
+        body = result.read(MAX_PROPERTIES_BYTES + 1)
+    except (OSError, http.client.HTTPException) as e:
+        logger.warning('could not read /properties.json: %s', e)
+        return {}
+    if len(body) > MAX_PROPERTIES_BYTES:
+        logger.warning('ignoring /properties.json larger than %d bytes', MAX_PROPERTIES_BYTES)
+        return {}
+    try:
+        json_object = json.loads(body)
+    except ValueError as e:
+        logger.warning('ignoring /properties.json that is not JSON: %s', e)
+        return {}
+    if not isinstance(json_object, dict):
+        logger.warning('ignoring /properties.json that is not a JSON object')
+        return {}
+    return json_object
 
 
 def check_login(login):

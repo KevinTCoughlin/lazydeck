@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -749,4 +750,130 @@ func TestBatchDeploySkipsBusyDevice(t *testing.T) {
 	if len(m.log) == 0 {
 		t.Fatal("expected log entries")
 	}
+}
+
+// sshArgvSplit is OpenSSH's argv_split (misc.c) as it parses the value of
+// an -o option: whitespace separates words, single or double quotes group
+// them, and a backslash escapes a quote, a backslash or (unquoted) a space.
+func sshArgvSplit(s string) []string {
+	var words []string
+	for i := 0; i < len(s); {
+		if s[i] == ' ' || s[i] == '\t' {
+			i++
+			continue
+		}
+		var word []byte
+		var quote byte
+		for ; i < len(s); i++ {
+			c := s[i]
+			if c == '\\' && i+1 < len(s) && (s[i+1] == '\'' || s[i+1] == '"' || s[i+1] == '\\' || (quote == 0 && s[i+1] == ' ')) {
+				i++
+				word = append(word, s[i])
+			} else if quote == 0 && (c == ' ' || c == '\t') {
+				break
+			} else if quote == 0 && (c == '"' || c == '\'') {
+				quote = c
+			} else if quote != 0 && c == quote {
+				quote = 0
+			} else {
+				word = append(word, c)
+			}
+		}
+		words = append(words, string(word))
+	}
+	return words
+}
+
+// knownHostsValue is the UserKnownHostsFile value sshArgs passes, as ssh
+// reads it: split into words, each with %% unescaped.
+func knownHostsValue(t testing.TB, args []string) []string {
+	t.Helper()
+	for i, arg := range args {
+		if value, ok := strings.CutPrefix(arg, "UserKnownHostsFile="); ok && i > 0 && args[i-1] == "-o" {
+			words := sshArgvSplit(value)
+			for j, w := range words {
+				words[j] = strings.ReplaceAll(w, "%%", "%")
+			}
+			return words
+		}
+	}
+	t.Fatalf("no -o UserKnownHostsFile= in %q", args)
+	return nil
+}
+
+var knownHostsPaths = []string{
+	"/home/user/.config/steamos-devkit/known_hosts",
+	"/Users/user/Library/Application Support/steamos-devkit/known_hosts",
+	"/tmp/two  spaces\ttab/known_hosts",
+	`/tmp/it's "quoted"\back\slash/known_hosts`,
+	"/tmp/50%/%d/known_hosts",
+	"/tmp/#hash/known_hosts",
+}
+
+// TestSSHArgsKnownHostsPathIsOneFile checks that the known_hosts path
+// reaches ssh as one file however it is spelled. ssh splits an -o value at
+// whitespace, so macOS's ~/Library/Application Support path used to become
+// two files and the pinned host keys were never checked.
+func TestSSHArgsKnownHostsPathIsOneFile(t *testing.T) {
+	for _, path := range knownHostsPaths {
+		info := client.ConnectionInfo{Address: "192.0.2.1", Login: "deck", KeyPath: "/k", KnownHostsPath: path}
+		if got := knownHostsValue(t, sshArgs(&info)); len(got) != 1 || got[0] != path {
+			t.Errorf("known_hosts %q reaches ssh as %q", path, got)
+		}
+	}
+}
+
+// TestSSHArgsKnownHostsPathWithRealSSH asks the local ssh client how it
+// reads the options (ssh -G prints the resolved configuration and exits
+// without connecting). ssh -G joins several files with one space, so a
+// path with two spaces in a row shows whether it stayed one file.
+func TestSSHArgsKnownHostsPathWithRealSSH(t *testing.T) {
+	sshPath, err := exec.LookPath("ssh")
+	if err != nil {
+		t.Skip("no ssh client")
+	}
+	for _, path := range []string{
+		"/Users/user/Library/Application  Support/steamos-devkit/known_hosts",
+		"/tmp/50%/known_hosts",
+	} {
+		info := client.ConnectionInfo{Address: "192.0.2.1", Login: "deck", KeyPath: "/nonexistent", KnownHostsPath: path}
+		args := append([]string{"-G", "-F", "/dev/null"}, sshArgs(&info)...)
+		out, err := exec.Command(sshPath, args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("ssh -G with %q: %v: %s", path, err, out)
+		}
+		var got string
+		for _, line := range strings.Split(string(out), "\n") {
+			if value, ok := strings.CutPrefix(line, "userknownhostsfile "); ok {
+				got = value
+			}
+		}
+		if got != path {
+			t.Errorf("ssh reads known_hosts %q as %q", path, got)
+		}
+	}
+}
+
+// FuzzSSHArgs checks, for any connection-info values, that the
+// destination stays the one word after "--" and the known_hosts path
+// reaches ssh as exactly one file.
+func FuzzSSHArgs(f *testing.F) {
+	for _, path := range knownHostsPaths {
+		f.Add("deck", "192.0.2.1", path, false)
+	}
+	f.Add("-oProxyCommand=x", "-oLocalCommand=y", "/kh", true)
+	f.Fuzz(func(t *testing.T, login, address, knownHosts string, strict bool) {
+		if strings.ContainsRune(knownHosts, 0) {
+			return // not a path
+		}
+		info := client.ConnectionInfo{Address: address, Login: login, KeyPath: "/k", KnownHostsPath: knownHosts, StrictHostKeys: strict}
+		args := sshArgs(&info)
+		n := len(args)
+		if args[n-2] != "--" || slices.Index(args, "--") != n-2 || args[n-1] != login+"@"+address {
+			t.Fatalf("sshArgs = %q: destination is not the one word after --", args)
+		}
+		if got := knownHostsValue(t, args); len(got) != 1 || got[0] != knownHosts {
+			t.Fatalf("known_hosts %q reaches ssh as %q", knownHosts, got)
+		}
+	})
 }

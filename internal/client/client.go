@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -171,9 +172,29 @@ func (c *Client) uvArgs(args ...string) []string {
 // always showing the real underlying command it's about to run rather than
 // only a human-friendly paraphrase — useful for trust/debugging when an
 // operation (like delete) touches real hardware over SSH.
+//
+// Each word is shell-quoted when it needs to be, so the preview reads as the
+// argv it stands for and is safe to paste into a shell: a game name such as
+// "x; rm -rf ~" shows as '--name=x; rm -rf ~', one word, not a second
+// command.
 func (c *Client) Preview(args ...string) string {
 	full := c.uvArgs(args...)
-	return "uv " + strings.Join(full, " ")
+	words := make([]string, 0, len(full)+1)
+	words = append(words, "uv")
+	for _, arg := range full {
+		words = append(words, shellQuote(arg))
+	}
+	return strings.Join(words, " ")
+}
+
+// shellQuote returns s as one POSIX shell word: unchanged if it is made only
+// of characters no shell treats specially, otherwise in single quotes (with
+// each embedded single quote closed, escaped and reopened).
+func shellQuote(s string) string {
+	if s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_@%+=:,./-") == "" {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // run invokes `uv run --no-dev --project PythonDir python cli.py <args...>`
@@ -408,8 +429,13 @@ func (c *Client) Launch(ctx context.Context, machine, login, gameID string) erro
 // bundled Python runtime instead of the one the user typed. A leading "~"
 // is left alone for cli.py's expanduser, and a path that can't be resolved
 // is passed through for cli.py to report.
+//
+// Only "~", "~/..." and "~user/..." for a user that exists are home
+// references. Any other leading "~" ("~build", "~old/logs") is an ordinary
+// relative name: left alone, cli.py's Path.expanduser raised "Could not
+// determine home directory" for it, so such a directory couldn't be used.
 func localDir(dir string) string {
-	if dir == "" || filepath.IsAbs(dir) || strings.HasPrefix(dir, "~") {
+	if dir == "" || filepath.IsAbs(dir) || isHomeRef(dir) {
 		return dir
 	}
 	abs, err := filepath.Abs(dir)
@@ -417,6 +443,22 @@ func localDir(dir string) string {
 		return dir
 	}
 	return abs
+}
+
+// isHomeRef reports whether dir starts with a "~" that cli.py's
+// expanduser will expand: "~" alone, "~/", or "~user" for a user this
+// machine knows.
+func isHomeRef(dir string) bool {
+	rest, ok := strings.CutPrefix(dir, "~")
+	if !ok {
+		return false
+	}
+	name, _, _ := strings.Cut(rest, string(filepath.Separator))
+	if name == "" {
+		return true
+	}
+	_, err := user.Lookup(name)
+	return err == nil
 }
 
 // Delete removes a previously deployed title from the devkit.

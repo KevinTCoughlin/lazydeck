@@ -187,6 +187,102 @@ class DeviceLoginTests(unittest.TestCase):
             dk.resolve_machine("192.0.2.10", login="-x", need_login=True, need_devkit1=False)
 
 
+class FakeDevkitService:
+    """A one-shot-per-connection HTTP server on 127.0.0.1 standing in for
+    the devkit service (port 32000 on a real device). answer(path) returns
+    the raw bytes to send back for a request path, or None to close the
+    connection without a word."""
+
+    def __init__(self, answer):
+        self.answer = answer
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(8)
+        self.port = self.sock.getsockname()[1]
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def _loop(self):
+        while True:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            with conn:
+                try:
+                    request = conn.recv(65536)
+                    reply = self.answer(request.split(b" ")[1].decode())
+                    if reply is not None:
+                        conn.sendall(reply)
+                except OSError:
+                    pass
+
+    def close(self):
+        self.sock.close()
+
+
+def http_reply(body, status="200 OK"):
+    head = f"HTTP/1.1 {status}\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n"
+    return head.encode() + body
+
+
+class DevkitServiceAnswerTests(unittest.TestCase):
+    """resolve_machine against what a device (or something else on the
+    devkit port) actually sends back over HTTP."""
+
+    def resolve(self, answer, login=None):
+        service = FakeDevkitService(answer)
+        self.addCleanup(service.close)
+        with mock.patch.object(dk, "REQUEST_TIMEOUT", 0.5):
+            return dk.resolve_machine(
+                "127.0.0.1", login=login, need_login=True, need_devkit1=False,
+                http_port=service.port,
+            )
+
+    def test_configured_login_overrides_the_devices(self):
+        # devices.toml's login is an override; /properties.json used to
+        # replace it with the device's own answer.
+        def answer(path):
+            return http_reply(b'{"login": "deck"}')
+
+        self.assertEqual(self.resolve(answer, login="builder").login, "builder")
+        self.assertEqual(self.resolve(answer).login, "deck")
+
+    def test_malformed_properties_fall_back_to_login_name(self):
+        for body in (
+            b"<html>not a devkit</html>",
+            b"[]",
+            b'"login"',
+            b"null",
+            b'{"settings": 5, "login": "deck"}',
+            b'{"settings": "{", "login": "deck"}',
+            b'{"devkit1": 5, "login": "deck"}',
+            b'{"devkit1": [1, 2], "login": "deck"}',
+            b'{"login": "deck", "pad": "' + b"x" * (dk.MAX_PROPERTIES_BYTES + 1) + b'"}',
+        ):
+            def answer(path, body=body):
+                if path == "/properties.json":
+                    return http_reply(body)
+                return http_reply(b"deck\n")
+
+            with self.subTest(body=body[:40]):
+                self.assertEqual(self.resolve(answer).login, "deck")
+
+    def test_no_login_answer_is_unreachable(self):
+        # Without a login paramiko would log in as the local user and rsync
+        # would get "None@host"; the failure then read as auth-failed.
+        answers = {
+            "404": lambda path: http_reply(b"nope", "404 Not Found"),
+            "silent": lambda path: None,
+            "not http": lambda path: b"GARBAGE\r\n\r\n",
+            "bad utf-8": lambda path: http_reply(b"\xff\xfe")
+            if path == "/login-name" else http_reply(b"{}"),
+        }
+        for name, answer in answers.items():
+            with self.subTest(name), self.assertRaises(dk.LoginUnknownError) as cm:
+                self.resolve(answer)
+            self.assertEqual(cli.classify_error(cm.exception), "unreachable")
+
+
 class PersistentHostKeyPolicyTests(unittest.TestCase):
     """SSH finding: dedicated, persistent trust-on-first-use host key policy
     replacing the silent AutoAddPolicy."""
