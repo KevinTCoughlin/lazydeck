@@ -898,14 +898,26 @@ class DevkitClient(object):
             stderr=subprocess.STDOUT,
             creationflags=SUBPROCESS_CREATION_FLAGS,
             )
-        while True:
-            output = self.rsync_process.stdout.readline()
-            if output == b'' and self.rsync_process.poll() is not None:
-                break
-            if output:
-                logger.info(output.decode('utf-8').strip())
-        retcode = self.rsync_process.wait()
-        self.rsync_process = None
+        # lazydeck: rsync's output is only logged, so it is decoded with
+        # replacement. A strict decode raised UnicodeDecodeError on the
+        # first line that wasn't UTF-8 (a Latin-1 file name, a device's
+        # shell printing in another locale over ssh's stderr): the deploy
+        # failed as "invalid-input" and rsync kept uploading, orphaned, after
+        # lazydeck had reported the failure. If reading fails anyway, rsync
+        # is stopped before the error propagates.
+        try:
+            while True:
+                output = self.rsync_process.stdout.readline()
+                if output == b'' and self.rsync_process.poll() is not None:
+                    break
+                if output:
+                    logger.info(output.decode('utf-8', 'replace').strip())
+            retcode = self.rsync_process.wait()
+        finally:
+            if self.rsync_process.poll() is None:
+                self.rsync_process.kill()
+                self.rsync_process.wait()
+            self.rsync_process = None
         if retcode != 0:
             raise subprocess.CalledProcessError(retcode, cmd)
         return retcode

@@ -83,7 +83,7 @@ jobs:
             go test ./internal/client -run '^$' -fuzz "^${target}\$" -fuzztime 15s
           done
           go test ./internal/mcpapi -run '^$' -fuzz '^FuzzResponse$' -fuzztime 15s
-          for target in FuzzKeySequence FuzzViewFits FuzzSSHArgs; do
+          for target in FuzzKeySequence FuzzViewFits FuzzSSHArgs FuzzTruncate FuzzDeviceOutput; do
             go test ./internal/tui -run '^$' -fuzz "^${target}\$" -fuzztime 15s
           done
       - name: Snapshot build

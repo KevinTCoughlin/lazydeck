@@ -111,3 +111,35 @@ func FuzzViewFits(f *testing.F) {
 		}
 	})
 }
+
+// FuzzDeviceOutput feeds text a devkit controls (its status, the names
+// list-games reports, an operation's error) through the messages that
+// carry it into the TUI, and checks every screen still fits the terminal
+// and that no control sequence from that text reaches it.
+func FuzzDeviceOutput(f *testing.F) {
+	f.Add(uint8(0), uint8(0), "gamescope", "SteamOS 3.7", "game1", "exit status 1")
+	f.Add(uint8(60), uint8(20), "x\x1b]52;c;cHduZWQ=\x07", "☁\ufe0f☁\ufe0f\xff\xfe", "g\x1b]0;PWNED\x07☁\ufe0f", "uv run failed: signal: killed\nstderr: \x1b]8;;http://x/\x07")
+	f.Add(uint8(255), uint8(40), strings.Repeat("宽", 90), "1\ufe0f\u20e3", "\u200d\U0001F468\u200d", "\x9b31m")
+	f.Fuzz(func(t *testing.T, w, h uint8, session, osInfo, game, errText string) {
+		width, height := minFitWidth+int(w), minFitHeight+int(h)%64
+		m := newLayoutModel(width, height, game)
+		step := func(msg tea.Msg, context string) {
+			u, _ := m.Update(msg)
+			m = u.(Model)
+			checkViewFits(t, m, context)
+			if v := m.View(); hasControl(v) {
+				t.Fatalf("%s: view carries a control sequence: %q", context, v)
+			}
+		}
+		id, _ := m.beginOp(0)
+		step(statusResultMsg{index: 0, opID: id, msg: "online · session=" + session + " · " + osInfo}, "status")
+		id, _ = m.beginOp(0)
+		step(listGamesResultMsg{index: 0, opID: id, games: []any{game, map[string]any{"gameid": game}}}, "list-games")
+		id, _ = m.beginOp(0)
+		step(actionDoneMsg{index: 0, opID: id, action: "deploy " + game, err: &client.CLIError{Kind: "unreachable", Message: errText}}, "deploy")
+		id, _ = m.beginOp(3)
+		step(statusResultMsg{index: 3, opID: id, err: &client.CLIError{Kind: "script-error", Message: errText}}, "status error")
+		m.cursor = 3
+		checkViewFits(t, m, "detail")
+	})
+}
