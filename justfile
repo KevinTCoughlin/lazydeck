@@ -41,13 +41,14 @@ test:
 
 # `just test` runs only the seed corpus; nightly fuzzes 15s per target too.
 # Fuzz each API-key parser, the authenticator, AddDevice, config.yml, the
-# launch route's game-id check, cli.py's argv and output, the command
-# preview's quoting, the MCP client's response decoding, and the TUI's key
-# handling, layout fit and ssh argv for `time` (default 15s).
+# `config check` validators, the launch route's game-id check, cli.py's argv
+# and output, the command preview's quoting, the MCP client's response
+# decoding, and the TUI's key handling, layout fit and ssh argv for `time`
+# (default 15s).
 fuzz time="15s":
     for target in FuzzParseID FuzzParseScopes FuzzParseDevices FuzzAuthenticate; do go test ./internal/apikey -run '^$' -fuzz "^${target}\$" -fuzztime {{time}}; done
     go test ./internal/config -run '^$' -fuzz '^FuzzAddDevice$' -fuzztime {{time}}
-    go test ./internal/config -run '^$' -fuzz '^FuzzLoadUserConfig$' -fuzztime {{time}}
+    for target in FuzzLoadUserConfig FuzzCheckDevices FuzzCheckUserConfig; do go test ./internal/config -run '^$' -fuzz "^${target}\$" -fuzztime {{time}}; done
     go test ./internal/server -run '^$' -fuzz '^FuzzLaunchGameID$' -fuzztime {{time}}
     for target in FuzzCLIArgv FuzzParseEnvelope FuzzPreview; do go test ./internal/client -run '^$' -fuzz "^${target}\$" -fuzztime {{time}}; done
     go test ./internal/mcpapi -run '^$' -fuzz '^FuzzResponse$' -fuzztime {{time}}

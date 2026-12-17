@@ -100,6 +100,8 @@ ASCII_LOWERCASE = str.maketrans(string.ascii_uppercase,
 
 # Default urllib timeout is way too long for LAN hosts
 REQUEST_TIMEOUT = 5
+# lazydeck: ConnectTimeout (seconds) for the ssh that rsync runs.
+SSH_CONNECT_TIMEOUT = 10
 
 # Root of the installation - do not use getcwd!
 if getattr(sys, 'frozen', False):
@@ -857,7 +859,12 @@ class DevkitClient(object):
         else:
             ssh_known_hosts = ''
 
-        rsh_cmd = f'{shlex.quote(self.ssh)} {ssh_known_hosts} -o StrictHostKeyChecking={"accept-new" if ssh_strict_host_keys() else "no"} -i {shlex.quote(self.keypath)}'
+        # lazydeck: bound the connect and banner exchange, and end a transfer
+        # whose devkit stops answering, instead of waiting on the OS's TCP
+        # timeouts. Without them an unreachable devkit held a deploy or a log
+        # sync until the caller's own deadline (up to 10 minutes) ran out.
+        timeouts = f'-o ConnectTimeout={SSH_CONNECT_TIMEOUT} -o ServerAliveInterval=15 -o ServerAliveCountMax=3'
+        rsh_cmd = f'{shlex.quote(self.ssh)} {ssh_known_hosts} -o StrictHostKeyChecking={"accept-new" if ssh_strict_host_keys() else "no"} {timeouts} -i {shlex.quote(self.keypath)}'
 
         cmd = [
             self.rsync,

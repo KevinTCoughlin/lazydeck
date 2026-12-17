@@ -56,3 +56,9 @@ func clean(s string) string {
 	}
 	return b.String()
 }
+
+// Clean is clean for text lazydeck prints outside the TUI, such as `lazydeck
+// config check` quoting a config file's contents back to the terminal.
+func Clean(s string) string {
+	return clean(s)
+}

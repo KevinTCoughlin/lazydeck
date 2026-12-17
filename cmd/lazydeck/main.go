@@ -70,6 +70,17 @@ func main() {
 				os.Exit(1)
 			}
 			return
+		case "config":
+			if err := runConfig(os.Args[2:], os.Stdout, os.Stderr); err != nil {
+				switch {
+				case errors.Is(err, flag.ErrHelp):
+					return
+				case !errors.Is(err, errConfigProblems):
+					fmt.Fprintln(os.Stderr, "lazydeck:", err)
+				}
+				os.Exit(1)
+			}
+			return
 		case "mcp":
 			if err := runMCP(hasFlag(os.Args[2:], "--fixture"), hasFlag(os.Args[2:], "--allow-mutations")); err != nil {
 				fmt.Fprintln(os.Stderr, "lazydeck:", err)
@@ -176,6 +187,14 @@ Usage:
   lazydeck mcp --fixture
                       If lazydeck mcp needs to auto-start lazydeck serve,
                       run it with --fixture (see above).
+  lazydeck config check [--strict] [--devices PATH] [--user-config PATH]
+                      [--registry PATH]
+                      Validate devices.toml, the shared registry and
+                      config.yml without starting anything or contacting a
+                      device: syntax, unknown (typo'd) keys, duplicate or
+                      incomplete devices, malformed webhooks, and custom
+                      commands that can never run. Exits 1 on errors (and,
+                      with --strict, on warnings). Writes nothing.
   lazydeck version    Print version and build metadata.
   lazydeck version --check
                       Also compare against the latest stable release on

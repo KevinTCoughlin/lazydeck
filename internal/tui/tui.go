@@ -172,6 +172,13 @@ type wizardState struct {
 	err     error
 }
 
+// IsReservedKey reports whether key is one of the TUI's built-in keys. A
+// config.yml custom command bound to one is skipped, so `lazydeck config
+// check` uses this to say so.
+func IsReservedKey(key string) bool {
+	return reservedKeys[key]
+}
+
 func New(cli *client.Client, cfg *config.Config) Model {
 	return NewWithPath(cli, cfg, "")
 }
@@ -303,7 +310,7 @@ type autoRefreshTickMsg struct{}
 type initialRefreshMsg struct{}
 
 // maxRefreshIntervalSeconds caps refresh_interval_seconds at a week.
-const maxRefreshIntervalSeconds = 7 * 24 * 60 * 60
+const maxRefreshIntervalSeconds = config.MaxRefreshIntervalSeconds
 
 func autoRefreshTickCmd(d time.Duration) tea.Cmd {
 	return tea.Tick(d, func(time.Time) tea.Msg { return autoRefreshTickMsg{} })
@@ -472,6 +479,14 @@ func connectionInfoCmd(parent context.Context, cli *client.Client, index int, op
 // come from the device itself, so "--" ends ssh's option parsing first: a
 // destination such as "-oProxyCommand=...@host" is then only ever a
 // destination, never an option.
+//
+// The TUI is suspended while ssh owns the terminal, so ssh must give up on
+// a devkit that doesn't answer. Without ConnectTimeout, a devkit that went
+// to sleep or off the network after its status was read left a blank
+// terminal for the OS's TCP connect timeout (over two minutes on Linux),
+// and a server that accepts but never sends its banner held it forever.
+// The keepalives end a session whose devkit stops answering, instead of
+// leaving a frozen shell until TCP gives up.
 func sshArgs(info *client.ConnectionInfo) []string {
 	strict := "no"
 	if info.StrictHostKeys {
@@ -482,10 +497,17 @@ func sshArgs(info *client.ConnectionInfo) []string {
 		"-o", "IdentitiesOnly=yes",
 		"-o", "UserKnownHostsFile=" + sshConfigPath(info.KnownHostsPath),
 		"-o", "StrictHostKeyChecking=" + strict,
+		"-o", fmt.Sprintf("ConnectTimeout=%d", sshConnectTimeoutSeconds),
+		"-o", "ServerAliveInterval=15",
+		"-o", "ServerAliveCountMax=3",
 		"--",
 		info.Login + "@" + info.Address,
 	}
 }
+
+// sshConnectTimeoutSeconds bounds the interactive shell's TCP connect and
+// SSH banner exchange. A variable so a test can shorten it.
+var sshConnectTimeoutSeconds = 10
 
 // sshConfigPath quotes a file path for an ssh -o option. ssh parses
 // "-o Key=value" like a line of ssh_config: it splits the value at
