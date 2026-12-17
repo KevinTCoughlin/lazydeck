@@ -54,7 +54,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: steps.changed.outputs.build == 'true'
         with:
-          version: "0.13.16"
+          version: "0.13.17"
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         if: steps.changed.outputs.build == 'true'
         with:
