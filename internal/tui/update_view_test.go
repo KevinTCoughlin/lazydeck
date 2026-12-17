@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -597,5 +598,74 @@ func TestHugeRefreshIntervalStaysPositive(t *testing.T) {
 		if m.refreshInterval != maxRefreshIntervalSeconds*time.Second {
 			t.Errorf("refresh_interval_seconds = %d: interval %v, want %v", seconds, m.refreshInterval, maxRefreshIntervalSeconds*time.Second)
 		}
+	}
+}
+
+// Each sweep is a uv + Python process browsing mDNS for seconds. A held
+// f, or the wizard opened and closed in a row, started one per press; the
+// soak saw them pile up. One runs at a time, and the wizard takes the
+// answer of a sweep already running.
+func TestDiscoverRunsOneSweepAtATime(t *testing.T) {
+	m := newTestModel(t, 1)
+	m, first := update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("f")})
+	if first == nil {
+		t.Fatal("f should start a sweep")
+	}
+	m, again := update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("f")})
+	if again != nil || lastLog(m) != "discovery is already running" {
+		t.Fatalf("second f: cmd=%v log=%q", again != nil, lastLog(m))
+	}
+	for range 3 {
+		var cmd tea.Cmd
+		m, cmd = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("a")})
+		if cmd != nil {
+			t.Fatal("a started a second sweep while one runs")
+		}
+		m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyEsc})
+	}
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("a")})
+	m, _ = update(t, m, discoverResultMsg{found: []client.DiscoveredDevice{{Name: "oled", Address: "192.0.2.11", Port: 32000}}})
+	if m.wizard.loading || len(m.wizard.items) != 1 {
+		t.Fatalf("the running sweep's answer should fill the wizard: %+v", m.wizard)
+	}
+	if _, cmd := update(t, sendKey(m, "q"), tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("f")}); cmd == nil {
+		t.Fatal("f should start a new sweep once the last one ended")
+	}
+}
+
+// A wizard closed before its sweep ends gets nothing from it, and the
+// result doesn't land in a wizard opened later.
+func TestClosedWizardSweepIsDropped(t *testing.T) {
+	m := newTestModel(t, 1)
+	m = sendKey(m, "a")
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyEsc})
+	before := len(m.log)
+	m, _ = update(t, m, discoverResultMsg{forWizard: true, found: []client.DiscoveredDevice{{Name: "oled"}}})
+	if len(m.log) != before || m.mode != modeNormal {
+		t.Fatalf("log=%q mode=%v", m.log[before:], m.mode)
+	}
+	m = sendKey(m, "a")
+	if !m.wizard.loading || len(m.wizard.items) != 0 {
+		t.Fatalf("a new wizard should wait for its own sweep: %+v", m.wizard)
+	}
+}
+
+// The activity log kept every entry for the life of the session. A device
+// with thousands of games added thousands of lines per g.
+func TestActivityLogIsBounded(t *testing.T) {
+	m := newTestModel(t, 1)
+	games := make([]any, 3000)
+	for i := range games {
+		games[i] = fmt.Sprintf("game%d", i)
+	}
+	for range 3 {
+		id, _ := m.beginOp(0)
+		m, _ = update(t, m, listGamesResultMsg{index: 0, opID: id, games: games})
+	}
+	if len(m.log) > maxLogEntries {
+		t.Fatalf("activity log holds %d entries, want at most %d", len(m.log), maxLogEntries)
+	}
+	if got := lastLog(m); got != "  - game2999" {
+		t.Fatalf("newest entry = %q", got)
 	}
 }

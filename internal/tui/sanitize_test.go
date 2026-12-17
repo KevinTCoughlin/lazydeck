@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/kevintcoughlin/lazydeck/internal/client"
 )
@@ -59,7 +60,10 @@ func TestWizardDrawsAndSavesACleanedDiscoveredName(t *testing.T) {
 		t.Errorf("wizard view should show the name with visible control pictures:\n%s", v)
 	}
 
-	failed, _ := update(t, m, discoverResultMsg{forWizard: true, err: errors.New("boom\x1b[2J")})
+	// A sweep's answer fills a wizard still waiting for one.
+	waiting := m
+	waiting.wizard.loading = true
+	failed, _ := update(t, waiting, discoverResultMsg{forWizard: true, err: errors.New("boom\x1b[2J")})
 	if v := failed.View(); hasControl(v) || !strings.Contains(v, "discover failed: boom␛[2J") {
 		t.Errorf("failed wizard view:\n%q", v)
 	}
@@ -124,6 +128,55 @@ func FuzzClean(f *testing.F) {
 		}
 		if !strings.ContainsFunc(in, func(r rune) bool { return r < 0x20 || (r >= 0x7f && r <= 0x9f) || r == utf8.RuneError }) && out != in {
 			t.Fatalf("clean(%q) changed clean text to %q", in, out)
+		}
+	})
+}
+
+// A variation selector widens the character before it: "☁" is one cell,
+// "☁\ufe0f" two. Measured a rune at a time, truncate kept twice as many
+// cells as asked for and the row wrapped. Found by FuzzTruncate.
+func TestTruncateCountsVariationSelectors(t *testing.T) {
+	for _, s := range []string{
+		strings.Repeat("☁\ufe0f", 8) + "abc",
+		"x☁\ufe0f" + strings.Repeat("y", 20),
+		"a\ufe0fbcdefgh",
+		strings.Repeat("1\ufe0f\u20e3", 6),
+	} {
+		for n := 0; n < 12; n++ {
+			if got := truncate(s, n); lipgloss.Width(got) > n+1 {
+				t.Errorf("truncate(%q, %d) = %q, %d cells", s, n, got, lipgloss.Width(got))
+			}
+		}
+	}
+}
+
+// FuzzTruncate checks every row truncate draws: at most n cells plus the
+// ellipsis, a prefix of the cleaned text, and nothing a terminal would act
+// on. Device names, status, errors and game names all reach the panels
+// through it.
+func FuzzTruncate(f *testing.F) {
+	f.Add("deck-01 online", 10)
+	f.Add("☁\ufe0f☁\ufe0f☁\ufe0fabc", 3)
+	f.Add("宽字符宽字符", 5)
+	f.Add(hostile, 6)
+	f.Add("\xff\xfe\x9b31m\u200d\U0001F468\u200d\U0001F469\u200d\U0001F467", 4)
+	f.Fuzz(func(t *testing.T, s string, n int) {
+		n = int(uint(n) % 300)
+		got := truncate(s, n)
+		cleaned := clean(s)
+		if w := lipgloss.Width(got); w > n+1 {
+			t.Fatalf("truncate(%q, %d) = %q is %d cells", s, n, got, w)
+		}
+		if got != cleaned && !strings.HasPrefix(cleaned, strings.TrimSuffix(got, "…")) {
+			t.Fatalf("truncate(%q, %d) = %q is not a prefix of %q", s, n, got, cleaned)
+		}
+		if strings.ContainsAny(got, "\x1b\x07\x00\r\n") || !utf8.ValidString(got) {
+			t.Fatalf("truncate(%q, %d) = %q carries a control character", s, n, got)
+		}
+		for _, r := range got {
+			if r >= 0x80 && r <= 0x9f {
+				t.Fatalf("truncate(%q, %d) = %q carries C1 %U", s, n, got, r)
+			}
 		}
 	})
 }

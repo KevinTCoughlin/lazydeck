@@ -433,5 +433,64 @@ class RsyncSshTimeoutTests(unittest.TestCase):
                 conn.close()
 
 
+class RsyncOutputTests(unittest.TestCase):
+    """rsync's output is only logged: bytes that aren't UTF-8 must neither
+    fail the transfer nor leave rsync running."""
+
+    def _fake_rsync(self, tmp, body):
+        path = os.path.join(tmp, "rsync")
+        with open(path, "w") as f:
+            f.write("#!/bin/sh\n" + body)
+        os.chmod(path, 0o755)
+        client = dk.DevkitClient()
+        client.keypath = os.path.join(tmp, "devkit_rsa")
+        client.ssh_known_hosts = os.path.join(tmp, "known_hosts")
+        client.rsync = path
+        src = os.path.join(tmp, "build")
+        os.mkdir(src)
+        return client, src
+
+    def test_non_utf8_output_does_not_fail_the_transfer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            client, src = self._fake_rsync(
+                tmp, "printf 'build/caf\\351.pak\\n'\nprintf 'build/ok\\n'\nexit 0\n"
+            )
+            self.assertEqual(client.rsync_transfer(src, "deck", "192.0.2.10", "/x"), 0)
+            self.assertIsNone(client.rsync_process)
+
+    def test_rsync_is_stopped_when_reading_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            client, src = self._fake_rsync(
+                tmp, "echo one\nexec sleep 60\n"
+            )
+            real_popen = dk.subprocess.Popen
+            procs, pipes = [], []
+
+            def popen(*args, **kwargs):
+                proc = real_popen(*args, **kwargs)
+                procs.append(proc)
+                stdout = proc.stdout
+                assert stdout is not None
+                pipes.append(stdout)
+
+                class Failing:
+                    def readline(self, *a):
+                        stdout.readline(*a)
+                        raise OSError("read failed")
+
+                setattr(proc, "stdout", Failing())
+                return proc
+
+            with (
+                mock.patch.object(dk.subprocess, "Popen", popen),
+                self.assertRaises(OSError),
+            ):
+                client.rsync_transfer(src, "deck", "192.0.2.10", "/x")
+            # Without the fix rsync (here a sleep 60) is still running.
+            self.assertIsNotNone(procs[0].poll())
+            self.assertIsNone(client.rsync_process)
+            pipes[0].close()
+
+
 if __name__ == "__main__":
     unittest.main()

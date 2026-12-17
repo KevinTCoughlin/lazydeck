@@ -43,7 +43,8 @@ test:
 # Fuzz each API-key parser, the authenticator, AddDevice, config.yml, the
 # `config check` validators, the launch route's game-id check, cli.py's argv
 # and output, the command preview's quoting, the MCP client's response
-# decoding, and the TUI's key handling, layout fit and ssh argv for `time`
+# decoding, and the TUI's key handling, layout fit, ssh argv, row truncation
+# and device output for `time`
 # (default 15s).
 fuzz time="15s":
     for target in FuzzParseID FuzzParseScopes FuzzParseDevices FuzzAuthenticate; do go test ./internal/apikey -run '^$' -fuzz "^${target}\$" -fuzztime {{time}}; done
@@ -52,7 +53,7 @@ fuzz time="15s":
     go test ./internal/server -run '^$' -fuzz '^FuzzLaunchGameID$' -fuzztime {{time}}
     for target in FuzzCLIArgv FuzzParseEnvelope FuzzPreview; do go test ./internal/client -run '^$' -fuzz "^${target}\$" -fuzztime {{time}}; done
     go test ./internal/mcpapi -run '^$' -fuzz '^FuzzResponse$' -fuzztime {{time}}
-    for target in FuzzKeySequence FuzzViewFits FuzzSSHArgs; do go test ./internal/tui -run '^$' -fuzz "^${target}\$" -fuzztime {{time}}; done
+    for target in FuzzKeySequence FuzzViewFits FuzzSSHArgs FuzzTruncate FuzzDeviceOutput; do go test ./internal/tui -run '^$' -fuzz "^${target}\$" -fuzztime {{time}}; done
 
 # Full lint pass: golangci-lint (falls back to go vet if not installed),
 # ruff (falls back to py_compile if not installed), plus gofmt.

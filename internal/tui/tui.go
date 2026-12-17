@@ -21,6 +21,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/kevintcoughlin/lazydeck/internal/client"
 	"github.com/kevintcoughlin/lazydeck/internal/config"
@@ -119,6 +120,12 @@ type Model struct {
 	configPath string
 	cfg        *config.Config
 	wizard     wizardState
+
+	// discovering is set while an mDNS sweep (f, or the a wizard) runs.
+	// One sweep at a time: each is a uv + Python process browsing for
+	// several seconds, and a key held down or the wizard opened and
+	// closed in a row used to start one per press.
+	discovering bool
 
 	// refreshInterval, when > 0, drives a background tea.Tick that
 	// re-refreshes every device's status on a schedule (see issue #3).
@@ -592,7 +599,24 @@ func customCommandCmd(parent context.Context, index int, opID uint64, dev config
 
 // --- update ---
 
+// maxLogEntries bounds the activity log. The panel only ever shows its
+// last screenful, and nothing scrolls back, but every entry was kept for
+// the life of the session: a device listing thousands of games added
+// thousands of lines per g.
+const maxLogEntries = 1000
+
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	next, cmd := m.update(msg)
+	if model, ok := next.(Model); ok && len(model.log) > maxLogEntries {
+		// Appending past the slice's capacity copies only what is kept,
+		// so the dropped entries are freed.
+		model.log = model.log[len(model.log)-maxLogEntries:]
+		next = model
+	}
+	return next, cmd
+}
+
+func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
@@ -753,12 +777,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case discoverResultMsg:
-		if msg.forWizard {
+		m.discovering = false
+		if m.mode == modeWizard && m.wizard.loading {
 			m.wizard.loading = false
 			m.wizard.err = msg.err
 			m.wizard.items = msg.found
 			m.wizard.cursor = 0
 			return m, nil
+		}
+		if msg.forWizard {
+			return m, nil // the wizard was closed before the sweep ended
 		}
 		if msg.err != nil {
 			m.log = append(m.log, fmt.Sprintf("discover FAILED: %v", msg.err))
@@ -876,11 +904,21 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.log = append(m.log, fmt.Sprintf("listing games on %s ...", m.devices[i].dev.Name))
 		return m, m.track(listGamesCmd(m.commandContext(), m.cli, i, id, m.devices[i].dev))
 	case "f":
+		if m.discovering {
+			m.log = append(m.log, "discovery is already running")
+			break
+		}
+		m.discovering = true
 		m.log = append(m.log, "discovering devkits on the LAN (mDNS, ~4s)...")
 		return m, m.track(discoverCmd(m.commandContext(), m.cli, false))
 	case "a":
 		m.mode = modeWizard
 		m.wizard = wizardState{loading: true}
+		if m.discovering {
+			// The sweep already running answers the wizard.
+			return m, nil
+		}
+		m.discovering = true
 		return m, m.track(discoverCmd(m.commandContext(), m.cli, true))
 	case "?":
 		m.mode = modeHelp
@@ -1697,10 +1735,15 @@ func formatBytes(n int64) string {
 }
 
 // truncate makes s safe to draw (see clean) and cuts it to n terminal cells
-// plus an ellipsis, never splitting a rune. Every piece of outside text the
-// panels show goes through it. Cells, not runes: a CJK or emoji device name
-// takes two cells per rune, and cut by runes it wraps the panel's rows out
-// from under the mouse.
+// plus an ellipsis, never splitting a character. Every piece of outside text
+// the panels show goes through it. Cells, not runes: a CJK or emoji device
+// name takes two cells per rune, and cut by runes it wraps the panel's rows
+// out from under the mouse.
+//
+// The cut is by grapheme cluster, each measured as lipgloss.Width measures
+// it. Summing each rune's own width undercounted a variation selector:
+// "☁" alone is one cell but "☁\ufe0f" is two, so a name or game made of
+// such emoji came back nearly twice as wide as n and wrapped its row.
 func truncate(s string, n int) string {
 	s = clean(s)
 	if lipgloss.Width(s) <= n {
@@ -1708,13 +1751,14 @@ func truncate(s string, n int) string {
 	}
 	var b strings.Builder
 	width := 0
-	for _, r := range s {
-		w := lipgloss.Width(string(r))
+	for rest := s; rest != ""; {
+		cluster, w := ansi.FirstGraphemeCluster(rest, ansi.GraphemeWidth)
 		if width+w > n {
 			break
 		}
-		b.WriteRune(r)
+		b.WriteString(cluster)
 		width += w
+		rest = rest[len(cluster):]
 	}
 	return b.String() + "…"
 }
