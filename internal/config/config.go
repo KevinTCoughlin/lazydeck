@@ -61,6 +61,10 @@ type Config struct {
 	shared *sharedState
 }
 
+// MaxRefreshIntervalSeconds caps refresh_interval_seconds at a week: the
+// TUI clamps a longer interval to this.
+const MaxRefreshIntervalSeconds = 7 * 24 * 60 * 60
+
 // DefaultPath returns ~/.config/lazydeck/devices.toml (honoring
 // $XDG_CONFIG_HOME), creating the parent directory if needed and migrating
 // any pre-existing config from the OS-native directory Go's
@@ -399,15 +403,10 @@ func migrateLegacyPath(newPath, filename string) {
 	if _, err := os.Stat(newPath); err == nil {
 		return
 	}
-	legacyDir, err := os.UserConfigDir()
-	if err != nil {
+	legacyPath := legacyPathFor(newPath, filename)
+	if legacyPath == "" {
 		return
 	}
-	legacyDir = filepath.Join(legacyDir, "lazydeck")
-	if legacyDir == filepath.Dir(newPath) {
-		return // OS-native dir already matches the documented one (e.g. Linux)
-	}
-	legacyPath := filepath.Join(legacyDir, filename)
 	info, err := os.Stat(legacyPath)
 	if err != nil {
 		return
@@ -423,6 +422,21 @@ func migrateLegacyPath(newPath, filename string) {
 	}
 	_ = os.Remove(legacyPath)
 	fmt.Fprintf(os.Stderr, "lazydeck: migrated %s -> %s (see README.md for the current config location)\n", legacyPath, newPath)
+}
+
+// legacyPathFor is where filename sat in the OS-native config directory
+// os.UserConfigDir() resolves to, or "" when that is newPath's own
+// directory (e.g. on Linux) or can't be determined.
+func legacyPathFor(newPath, filename string) string {
+	legacyDir, err := os.UserConfigDir()
+	if err != nil {
+		return ""
+	}
+	legacyDir = filepath.Join(legacyDir, "lazydeck")
+	if legacyDir == filepath.Dir(newPath) {
+		return ""
+	}
+	return filepath.Join(legacyDir, filename)
 }
 
 // LoadUserConfig reads the user config at path. Starter creation is

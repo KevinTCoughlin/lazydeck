@@ -134,34 +134,12 @@ func LoadWithOptions(path string, opts LoadOptions) (*Config, error) {
 		return nil, err
 	}
 
-	regPath, fromFile := opts.Registry, false
-	if regPath == "" {
-		regPath = os.Getenv(EnvRegistry)
-	}
-	if regPath == "" {
-		regPath, fromFile = cfg.Registry, true
-	}
-	if regPath == "" {
-		return cfg, nil
-	}
-	regPath, err = resolveRegistryPath(regPath, path, fromFile)
+	regPath, mode, err := selectRegistry(path, cfg, opts)
 	if err != nil {
 		return nil, err
 	}
-	if same, _ := sameFile(regPath, path); same {
-		return nil, fmt.Errorf("shared registry %s is the local devices.toml itself", regPath)
-	}
-
-	mode := os.Getenv(EnvRegistryMode)
-	source := EnvRegistryMode
-	if mode == "" {
-		mode, source = cfg.RegistryMode, "registry_mode"
-	}
-	if mode == "" {
-		mode = RegistryMerge
-	}
-	if mode != RegistryMerge && mode != RegistryReplace {
-		return nil, fmt.Errorf("%s = %q: want %q or %q", source, mode, RegistryMerge, RegistryReplace)
+	if regPath == "" {
+		return cfg, nil
 	}
 
 	shared, err := loadRegistry(regPath)
@@ -173,6 +151,42 @@ func LoadWithOptions(path string, opts LoadOptions) (*Config, error) {
 	cfg.Devices = merged
 	cfg.shared = state
 	return cfg, nil
+}
+
+// selectRegistry applies the path and mode precedence rules in this file's
+// header to the local file at path (already decoded into cfg). It returns
+// an empty regPath when no shared registry is configured.
+func selectRegistry(path string, cfg *Config, opts LoadOptions) (regPath, mode string, err error) {
+	regPath, fromFile := opts.Registry, false
+	if regPath == "" {
+		regPath = os.Getenv(EnvRegistry)
+	}
+	if regPath == "" {
+		regPath, fromFile = cfg.Registry, true
+	}
+	if regPath == "" {
+		return "", "", nil
+	}
+	regPath, err = resolveRegistryPath(regPath, path, fromFile)
+	if err != nil {
+		return "", "", err
+	}
+	if same, _ := sameFile(regPath, path); same {
+		return "", "", fmt.Errorf("shared registry %s is the local devices.toml itself", regPath)
+	}
+
+	mode = os.Getenv(EnvRegistryMode)
+	source := EnvRegistryMode
+	if mode == "" {
+		mode, source = cfg.RegistryMode, "registry_mode"
+	}
+	if mode == "" {
+		mode = RegistryMerge
+	}
+	if mode != RegistryMerge && mode != RegistryReplace {
+		return "", "", fmt.Errorf("%s = %q: want %q or %q", source, mode, RegistryMerge, RegistryReplace)
+	}
+	return regPath, mode, nil
 }
 
 // resolveRegistryPath expands a leading "~/" and, for a path written in

@@ -343,5 +343,95 @@ class PersistentHostKeyPolicyTests(unittest.TestCase):
             self.assertFalse(dk.ssh_strict_host_keys())
 
 
+class RsyncSshTimeoutTests(unittest.TestCase):
+    """rsync's ssh must give up on a devkit that doesn't answer instead of
+    holding a deploy or log sync for the OS's TCP timeouts."""
+
+    def _client(self, tmp):
+        client = dk.DevkitClient()
+        client.keypath = os.path.join(tmp, "devkit_rsa")
+        client.ssh_known_hosts = os.path.join(tmp, "known hosts")
+        return client
+
+    def test_rsh_sets_connect_timeout_and_keepalives(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            client = self._client(tmp)
+            captured = {}
+
+            def fake_popen(cmd, **_kwargs):
+                captured["cmd"] = cmd
+                proc = mock.Mock()
+                proc.stdout.readline.return_value = b""
+                proc.poll.return_value = 0
+                proc.wait.return_value = 0
+                return proc
+
+            with mock.patch.object(dk.subprocess, "Popen", fake_popen):
+                client.rsync_transfer(tmp, "deck", "192.0.2.10", "/home/deck/x")
+            cmd = captured["cmd"]
+            rsh = shlex.split(cmd[cmd.index("-e") + 1])
+            for opt in (
+                f"ConnectTimeout={dk.SSH_CONNECT_TIMEOUT}",
+                "ServerAliveInterval=15",
+                "ServerAliveCountMax=3",
+            ):
+                self.assertIn(opt, rsh)
+                self.assertEqual(rsh[rsh.index(opt) - 1], "-o")
+
+    def test_rsync_gives_up_on_silent_devkit(self):
+        """A fake devkit on 127.0.0.1 accepts the TCP connection and never
+        sends an SSH banner. Real rsync and ssh must fail within the connect
+        timeout."""
+        import shutil
+        import subprocess
+        import time
+
+        real_ssh, rsync = shutil.which("ssh"), shutil.which("rsync")
+        if not real_ssh or not rsync:
+            self.skipTest("needs ssh and rsync")
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(4)
+        held = []
+
+        def accept():
+            while True:
+                try:
+                    conn, _ = listener.accept()
+                except OSError:
+                    return
+                held.append(conn)  # silent
+
+        threading.Thread(target=accept, daemon=True).start()
+        port = listener.getsockname()[1]
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                # The rsh command can't take a port, so a wrapper adds one.
+                wrapper = os.path.join(tmp, "ssh")
+                with open(wrapper, "w") as f:
+                    f.write(
+                        "#!/bin/sh\n"
+                        f"exec {shlex.quote(real_ssh)} -F /dev/null -o BatchMode=yes "
+                        f'-p {port} "$@"\n'
+                    )
+                os.chmod(wrapper, 0o755)
+                client = self._client(tmp)
+                client.ssh, client.rsync = wrapper, rsync
+                src = os.path.join(tmp, "build")
+                os.mkdir(src)
+                start = time.monotonic()
+                with (
+                    mock.patch.object(dk, "SSH_CONNECT_TIMEOUT", 1),
+                    mock.patch.dict(os.environ, {"HOME": tmp}),
+                    self.assertRaises(subprocess.CalledProcessError),
+                ):
+                    client.rsync_transfer(src, "deck", "127.0.0.1", "/home/deck/x")
+                self.assertLess(time.monotonic() - start, 15)
+        finally:
+            listener.close()
+            for conn in held:
+                conn.close()
+
+
 if __name__ == "__main__":
     unittest.main()

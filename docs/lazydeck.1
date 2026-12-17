@@ -13,6 +13,12 @@ lazydeck \- terminal UI and local API for Steam devkits
 .B lazydeck api-key
 .IR create | list | revoke
 .br
+.B lazydeck config check
+.RI [ --strict ]
+.RI [ "--devices PATH" ]
+.RI [ "--user-config PATH" ]
+.RI [ "--registry PATH" ]
+.br
 .B lazydeck mcp
 .RI [ --fixture ]
 .RI [ --allow-mutations ]
@@ -83,6 +89,17 @@ List API key ids, names, scopes, and states. Never prints keys.
 .TP
 .B lazydeck api-key revoke \fIID\fR
 Revoke a key. A running server rejects it from the next request.
+.TP
+.B lazydeck config check \fR[\fB--strict\fR] [\fB--devices\fR \fIPATH\fR] [\fB--user-config\fR \fIPATH\fR] [\fB--registry\fR \fIPATH\fR]
+Validate devices.toml, the shared registry it or
+.B LAZYDECK_REGISTRY
+points at, and config.yml, without starting the TUI or contacting a device.
+Reports syntax errors, unknown (misspelled) keys, devices without a name or
+machine, duplicate device names, malformed webhook URLs, an out-of-range
+refresh interval, and custom commands that can never run. Writes nothing.
+Exits 1 when it finds an error, or with
+.B --strict
+a warning.
 .TP
 .B lazydeck mcp
 Run a Model Context Protocol server over stdio. By default it registers only

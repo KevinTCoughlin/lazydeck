@@ -76,7 +76,9 @@ jobs:
           done
           go test ./internal/config -run '^$' -fuzz '^FuzzAddDevice$' -fuzztime 15s
           go test ./internal/server -run '^$' -fuzz '^FuzzLaunchGameID$' -fuzztime 15s
-          go test ./internal/config -run '^$' -fuzz '^FuzzLoadUserConfig$' -fuzztime 15s
+          for target in FuzzLoadUserConfig FuzzCheckDevices FuzzCheckUserConfig; do
+            go test ./internal/config -run '^$' -fuzz "^${target}\$" -fuzztime 15s
+          done
           for target in FuzzCLIArgv FuzzParseEnvelope FuzzPreview; do
             go test ./internal/client -run '^$' -fuzz "^${target}\$" -fuzztime 15s
           done

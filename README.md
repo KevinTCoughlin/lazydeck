@@ -282,6 +282,32 @@ The main screen uses separate **Devices**, **Detail**, and **Activity**
 panels. They render side-by-side in wide terminals and stack vertically in
 narrow terminals; long fleets are paginated around the current cursor.
 
+### Checking your config
+
+lazydeck reads its config leniently: a misspelled key (`logn = "deck"`), a
+custom command bound to a built-in key, or a negative refresh interval is
+quietly ignored, so a mistake only shows up as lazydeck not doing what the
+file says. `lazydeck config check` reads `devices.toml`, the shared registry
+and `config.yml` and says what's wrong, without starting the TUI or touching
+a device:
+
+```console
+$ lazydeck config check
+devices.toml /home/me/.config/lazydeck/devices.toml: 2 devices
+  warning: unknown key "device.logn" is ignored (did you mean "login"?)
+  error: device #2 ("deck") has the same name as device #1; lazydeck serve refuses to start with duplicate names
+config.yml /home/me/.config/lazydeck/config.yml: 1 custom command
+  warning: custom command #1 ("status"): "s" is a built-in key, so this command never runs
+1 error, 2 warnings
+```
+
+It exits 1 on an error, and with `--strict` on a warning too, so a team can
+run it in CI on the repository that holds a shared registry
+(`lazydeck config check --strict --devices devices.toml`). `--devices`,
+`--user-config` and `--registry` check files other than the ones lazydeck
+loads. It never writes anything: a missing `devices.toml` is reported rather
+than created. Webhook URLs are secrets, so findings name only their host.
+
 ### Linux editor-integration service
 
 The Godot and Unity integrations locate `lazydeck serve` through its
@@ -397,6 +423,7 @@ just fuzz       # 15s per API-key fuzz target (`just fuzz 2m` for longer)
 just check-unity # compile the Unity package against a local Unity install
 just lint       # Go, Ruff, and shell lint
 just check      # CI-equivalent race/vet/test/lock checks
+lazydeck config check   # validate devices.toml, the registry and config.yml
 just snapshot   # GoReleaser check plus local release snapshot
 just cli status --machine 192.168.1.50   # call the headless python CLI directly
 just clean      # remove the built binary and __pycache__ dirs
@@ -639,6 +666,9 @@ log collector.
 - **`uv run` fails with a lock/package error** — from a checkout run
   `uv sync --frozen --project python`; release layouts are provisioned from
   their bundled lockfile automatically.
+- **A device, webhook or custom key doesn't behave as configured** — run
+  `lazydeck config check`; it reports misspelled keys and settings lazydeck
+  ignores.
 - **Device shows "offline / unpaired" after `s`** — press `r` to
   (re-)register your workstation's SSH key with it first; devices must be
   paired via the same Developer Mode pairing flow the official GUI uses.
