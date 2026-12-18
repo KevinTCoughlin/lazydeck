@@ -56,7 +56,7 @@ godot="${sandbox}/godot/godot"
 
 # A copy, with the addon symlink resolved, so an older Godot's import
 # cannot rewrite anything in the checkout.
-cp -rL "${ROOT}/examples/godot-demo" "${sandbox}/demo"
+cp -RL "${ROOT}/examples/godot-demo" "${sandbox}/demo"
 rm -rf "${sandbox}/demo/.godot"
 cp "${ROOT}/integrations/godot/tests/autostart_test.gd" "${sandbox}/demo/"
 
