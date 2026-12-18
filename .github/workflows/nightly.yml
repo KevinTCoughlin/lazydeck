@@ -75,7 +75,10 @@ jobs:
             go test ./internal/apikey -run '^$' -fuzz "^${target}\$" -fuzztime 15s
           done
           go test ./internal/config -run '^$' -fuzz '^FuzzAddDevice$' -fuzztime 15s
-          go test ./internal/server -run '^$' -fuzz '^FuzzLaunchGameID$' -fuzztime 15s
+          for target in FuzzLaunchGameID FuzzAPIRequest; do
+            go test ./internal/server -run '^$' -fuzz "^${target}\$" -fuzztime 15s
+          done
+          go test ./internal/jobs -run '^$' -fuzz '^FuzzJobLifecycle$' -fuzztime 15s
           for target in FuzzLoadUserConfig FuzzCheckDevices FuzzCheckUserConfig; do
             go test ./internal/config -run '^$' -fuzz "^${target}\$" -fuzztime 15s
           done
@@ -83,9 +86,13 @@ jobs:
             go test ./internal/client -run '^$' -fuzz "^${target}\$" -fuzztime 15s
           done
           go test ./internal/mcpapi -run '^$' -fuzz '^FuzzResponse$' -fuzztime 15s
-          for target in FuzzKeySequence FuzzViewFits FuzzSSHArgs FuzzTruncate FuzzDeviceOutput; do
+          for target in FuzzKeySequence FuzzViewFits FuzzSSHArgs FuzzClean FuzzTruncate FuzzDeviceOutput; do
             go test ./internal/tui -run '^$' -fuzz "^${target}\$" -fuzztime 15s
           done
+          # mDNS discovery against mutated packets (no network): the parser,
+          # then the reader, browser and listener threads together.
+          cd python
+          LAZYDECK_FUZZ_SECONDS=15 uv run --frozen python -m unittest -v test_discovery.DiscoveryFuzzTests
       - name: Snapshot build
         if: steps.changed.outputs.build == 'true'
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0

@@ -30,6 +30,10 @@ Bundled Python components (python/vendor/)
    Notes:   Vendored as Python source. The complete corresponding source and
             license text ship together at the paths above; recipients may
             modify or replace those files under the terms of the LGPL.
+            Modified by lazydeck (December 2026): a malformed packet or a
+            failing service listener no longer ends the receiving or browsing
+            thread. Each change is marked "lazydeck:" in
+            zeroconf/__init__.py and recorded in this repository's history.
 
 3. uv (Debian package only), version 0.14.0
    Copyright (c) 2023-present Astral Software Inc.

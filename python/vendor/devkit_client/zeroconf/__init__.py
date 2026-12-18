@@ -840,8 +840,12 @@ class DNSIncoming(QuietLogger):
                     type_,
                     class_,
                     ttl,
-                    self.read_character_string().decode('utf-8'),
-                    self.read_character_string().decode('utf-8'),
+                    # lazydeck: 'replace', as read_utf does for names. A strict
+                    # decode raised UnicodeDecodeError out of the constructor
+                    # (not one of the errors it catches) and so out of the
+                    # Engine thread, which ended all receiving.
+                    self.read_character_string().decode('utf-8', 'replace'),
+                    self.read_character_string().decode('utf-8', 'replace'),
                 )
             elif type_ == _TYPE_AAAA:
                 rec = DNSAddress(domain, type_, class_, ttl, self.read_string(16))
@@ -1427,6 +1431,15 @@ class Listener(QuietLogger):
             return
 
         self.data = data
+        # lazydeck: anything on the LAN can send this packet, and an error
+        # raised here ends the Engine thread, after which nothing more is
+        # received. Drop the packet instead.
+        try:
+            self._handle_packet(data, addr, port, socket_)
+        except Exception:
+            self.log_exception_warning('Error handling packet from %r:%r', addr, port)
+
+    def _handle_packet(self, data: bytes, addr: Any, port: int, socket_: socket.socket) -> None:
         msg = DNSIncoming(data)
         if msg.valid:
             log.debug(
@@ -1752,12 +1765,18 @@ class ServiceBrowser(RecordUpdateListener, threading.Thread):
             if len(self._handlers_to_call) > 0 and not self.zc.done:
                 with self.zc._handlers_lock:
                     (name, service_type_state_change) = self._handlers_to_call.popitem(False)
-                self._service_state_changed.fire(
-                    zeroconf=self.zc,
-                    service_type=service_type_state_change[0],
-                    name=name,
-                    state_change=service_type_state_change[1],
-                )
+                # lazydeck: a listener that raises for one service (the
+                # name and records come from the network) must not end
+                # this thread and with it every later service.
+                try:
+                    self._service_state_changed.fire(
+                        zeroconf=self.zc,
+                        service_type=service_type_state_change[0],
+                        name=name,
+                        state_change=service_type_state_change[1],
+                    )
+                except Exception:
+                    log.warning('Error in the listener for %r', name, exc_info=True)
 
 
 class ServiceInfo(RecordUpdateListener):

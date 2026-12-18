@@ -19,6 +19,8 @@ func FuzzCheckDevices(f *testing.F) {
 	f.Add([]byte("refresh_interval_seconds = -3\nwebhooks = [\"http://h.test/t\", \"::\", \"https://a.test/x\", \"https://a.test/x\"]\nregistry_mode = \"x\"\n"))
 	f.Add([]byte("[[device]]\nname = \" \\u0000\"\nmachine = \"-o\"\nlogn = \"d e\"\n[extra.deep]\nk = 1\n"))
 	f.Add([]byte("x = \"\"\"\nopen"))
+	f.Add([]byte("[[device]]\nname = \"deck\"\nMachine = \"10.0.0.1\"\nmachine = \"10.0.0.2\"\n"))
+	f.Add([]byte("[[device]]\nname = \"a\"\nmachine = \"x\"\n[[Device]]\nname = \"b\"\nmachine = \"y\"\n"))
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		cfg, findings := CheckDevices(data)
@@ -37,6 +39,19 @@ func FuzzCheckDevices(f *testing.F) {
 		}
 		if cfg == nil || countSeverity(findings, SeverityError) > 0 {
 			return
+		}
+		// A file with no errors reads the same every time. (Two keys of a
+		// table differing only by case used to set one field in map order.)
+		for range 4 {
+			again, _ := CheckDevices(data)
+			if len(again.Devices) != len(cfg.Devices) {
+				t.Fatalf("no errors, but %d devices on one read and %d on another", len(cfg.Devices), len(again.Devices))
+			}
+			for i := range cfg.Devices {
+				if again.Devices[i] != cfg.Devices[i] {
+					t.Fatalf("no errors, but device %d reads as %+v and as %+v", i, cfg.Devices[i], again.Devices[i])
+				}
+			}
 		}
 		seen := map[string]bool{}
 		for _, d := range cfg.Devices {

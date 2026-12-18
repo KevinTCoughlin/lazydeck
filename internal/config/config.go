@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"text/template"
 	"unicode/utf8"
@@ -91,10 +92,44 @@ func loadLocal(path string) (*Config, error) {
 	}
 
 	var cfg Config
-	if _, err := toml.DecodeFile(path, &cfg); err != nil {
+	md, err := toml.DecodeFile(path, &cfg)
+	if err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
+	if conflict := caseConflict(md); conflict != "" {
+		return nil, fmt.Errorf("parsing %s: %s", path, conflict)
+	}
 	return &cfg, nil
+}
+
+// caseConflict reports two keys of one table that differ only by case, such
+// as `machine` and `Machine` in a [[device]], or "" if there are none.
+//
+// The TOML decoder matches keys to fields without regard to case, so both
+// spellings fill the same field, in map order: which machine such a device
+// gets changed from one load to the next, and a deploy could go to either.
+// Likewise [[device]] and [[Device]] each replaced the other's whole list.
+func caseConflict(md toml.MetaData) string {
+	seen := map[string]string{} // lower-case dotted key -> as first written
+	for _, key := range md.Keys() {
+		full := key.String()
+		lower := strings.ToLower(full)
+		prev, dup := seen[lower]
+		if dup && prev != full {
+			return fmt.Sprintf("keys %q and %q differ only by case, so they set the same value and which one wins is not defined; keep one", prev, full)
+		}
+		if t := md.Type(key...); t == "Hash" || t == "ArrayHash" {
+			// A table, or the next element of an array of tables, starts
+			// here: the keys of the one before are a different table's.
+			for k := range seen {
+				if strings.HasPrefix(k, lower+".") {
+					delete(seen, k)
+				}
+			}
+		}
+		seen[lower] = full
+	}
+	return ""
 }
 
 // Save writes cfg to path as TOML, overwriting any existing contents. The

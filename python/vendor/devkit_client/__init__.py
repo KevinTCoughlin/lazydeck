@@ -395,6 +395,27 @@ class MachineNameType(enum.Enum):
         return '<{}.{}>'.format(self.__class__.__name__, self.name)
 
 
+# lazydeck: the listener methods below take a parameter named zeroconf,
+# which hides the module there.
+_BadTypeInNameException = zeroconf.BadTypeInNameException
+
+
+def _ipv4_address(info):
+    """The first IPv4 address of a zeroconf ServiceInfo as text, or None.
+    (Added by lazydeck.)
+
+    info.addresses is every announced address that is not 16 bytes long. It
+    is empty for a devkit that has announced only an IPv6 address, and an A
+    record cut off at the end of a packet leaves an entry shorter than 4
+    bytes. Indexing the first raised IndexError and inet_ntoa the second
+    OSError, in the browser thread (which ended discovery) or while
+    listing the results (which failed the whole sweep)."""
+    for address in info.addresses:
+        if len(address) == 4:
+            return socket.inet_ntoa(address)
+    return None
+
+
 class ServiceListener:
     def __init__(self, zc):
         self.zc = zc
@@ -411,11 +432,26 @@ class ServiceListener:
         assert g_zeroconf_listener is None
         g_zeroconf_listener = self
 
+    @staticmethod
+    def _service_name(type, name):
+        """The instance part of a browsed name, or None if name is not an
+        instance of type. (Added by lazydeck.)
+
+        name is the target of a PTR record, so whatever a host on the LAN put
+        there. These were asserts, and a failed assert ended the browser
+        thread: no service announced after that was ever reported."""
+        suffix = '.' + type
+        # DNS names compare without regard to ASCII case.
+        if type != STEAM_DEVKIT_TYPE or not name.lower().endswith(suffix.lower()) or len(name) == len(suffix):
+            logger.warning('ignoring service %r: not a %s instance', name, STEAM_DEVKIT_TYPE)
+            return None
+        return name[:-len(suffix)]
+
     def remove_service(self, zeroconf, type, name):
         # Called from the zeroconf thread
-        assert type == STEAM_DEVKIT_TYPE, (name, type)
-        assert name.endswith('.' + type), (name, type)
-        service_name = name[:-len('.' + type)]
+        service_name = self._service_name(type, name)
+        if service_name is None:
+            return
         logger.info("Service %r removed", service_name)
         with self._lock:
             if not service_name in self.devkits:
@@ -426,18 +462,20 @@ class ServiceListener:
 
     def add_service(self, zeroconf, type, name):
         # Called from the zeroconf thread
-        assert type == STEAM_DEVKIT_TYPE, (name, type)
-        assert name.endswith('.' + type), (name, type)
-        service_name = name[:-len('.' + type)]
+        service_name = self._service_name(type, name)
+        if service_name is None:
+            return
         logger.info("Service %r found", service_name)
         get_service_delay = time.perf_counter_ns()
-        info = self.zc.get_service_info(type, name, timeout=ZEROCONF_TIMEOUT)
+        try:
+            info = self.zc.get_service_info(type, name, timeout=ZEROCONF_TIMEOUT)
+        except _BadTypeInNameException as e:
+            logger.warning('ignoring service %r: %s', name, e)
+            return
         get_service_delay = time.perf_counter_ns() - get_service_delay
         logger.debug(f'zeroconf.get_service_info: {int(get_service_delay/1000)}ms')
         if info:
-            logger.info(
-                "  Address is %s:%d",
-                socket.inet_ntoa(info.addresses[0]), info.port)
+            logger.info("  Address is %s:%d", _ipv4_address(info), info.port)
             logger.debug(
                 "  Weight is %d, Priority is %d",
                 info.weight, info.priority)
@@ -468,7 +506,7 @@ class ServiceListener:
             if not name in self.devkits:
                 return None
             info = self.devkits[name]
-        return socket.inet_ntoa(info.addresses[0])
+        return _ipv4_address(info)
 
     def port_for_service(self, name):
         with self._lock:
@@ -487,7 +525,8 @@ class ServiceListener:
         result = []
         for name, info in items:
             if info is not None and getattr(info, 'addresses', None):
-                address = socket.inet_ntoa(info.addresses[0])
+                # lazydeck: None for a devkit with no usable IPv4 address.
+                address = _ipv4_address(info)
                 port = info.port
             else:
                 address = None
@@ -1641,7 +1680,13 @@ def _simple_ssh(ssh, cmd, silent=False, check_status=False):
         if len(err_text) > 0:
             logger.info(err_text)
     if check_status and exit_status != 0:
-        raise Exception('command failed, check console')
+        # lazydeck: this was 'command failed, check console'. Valve's GUI has
+        # a console; lazydeck shows only this message, so it has to say what
+        # failed. The last line of stderr is the remote error itself (for a
+        # Python script, the exception).
+        lines = [line.strip() for line in err_text.splitlines() if line.strip()]
+        detail = lines[-1][:300] if lines else 'no error output'
+        raise Exception(f'remote command failed on the device (exit status {exit_status}): {detail}')
     return (out_text, err_text, exit_status)
 
 

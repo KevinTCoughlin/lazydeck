@@ -256,3 +256,37 @@ func TestNotifyJobComplete(t *testing.T) {
 		})
 	}
 }
+
+// TestUncleanPathIsJSONNotFound: an empty device id (or "." or "..") makes
+// a path ServeMux cleans by redirecting, with an HTML body for GET and an
+// empty one for POST. Every /v1 answer is the JSON envelope.
+func TestUncleanPathIsJSONNotFound(t *testing.T) {
+	_, ts := newTestServer(&fakeClient{}, config.Device{Name: "deck", Machine: "192.0.2.7"})
+	defer ts.Close()
+	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodGet, "/v1/devices//status"},
+		{http.MethodPost, "/v1/devices//deployments"},
+		{http.MethodPost, "/v1/devices/../devices/deck/pair"},
+		{http.MethodDelete, "/v1/jobs/."},
+	} {
+		req, err := http.NewRequest(tc.method, ts.URL+tc.path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+testToken)
+		resp, err := noRedirect.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != http.StatusNotFound || resp.Header.Get("Location") != "" ||
+			resp.Header.Get("Content-Type") != "application/json" {
+			t.Errorf("%s %s = %d, Location %q, Content-Type %q", tc.method, tc.path,
+				resp.StatusCode, resp.Header.Get("Location"), resp.Header.Get("Content-Type"))
+		}
+		env := decodeBody[errorEnvelope](t, resp)
+		if env.Error.Kind != "not-found" {
+			t.Errorf("%s %s: error kind %q", tc.method, tc.path, env.Error.Kind)
+		}
+	}
+}

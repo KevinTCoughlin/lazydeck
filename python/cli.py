@@ -95,6 +95,11 @@ def classify_error(exc: BaseException) -> str:
 
     if isinstance(exc, paramiko.AuthenticationException):
         return "auth-failed"
+    # The only JSON the bridge decodes is what a script on the device
+    # printed. JSONDecodeError is a ValueError, so this must come before the
+    # invalid-input check: the user's input was fine.
+    if isinstance(exc, json.JSONDecodeError):
+        return "script-error"
     if isinstance(exc, (socket.timeout, TimeoutError)):
         return "unreachable"
     # Local filesystem errors are OSError subclasses too, so they must be
@@ -452,7 +457,10 @@ def cmd_discover(args: argparse.Namespace) -> None:
     """Browse mDNS/Bonjour for `_steamos-devkit._tcp.local.` services and
     report what's found within --timeout seconds. Useful to find a devkit's
     address/service-name without knowing its IP ahead of time (e.g. right
-    after connecting a Steam Deck to the same Wi-Fi network)."""
+    after connecting a Steam Deck to the same Wi-Fi network).
+
+    "address" is the devkit's IPv4 address, or null for one that announced
+    none (IPv6 only): the rest of lazydeck connects over IPv4."""
     zc = zeroconf.Zeroconf()
     try:
         listener = dk.ServiceListener(zc)
@@ -546,7 +554,12 @@ def main(argv=None) -> int:
     try:
         args.func(args)
     except Exception as exc:  # noqa: BLE001 - surfaced to caller as JSON
-        emit(False, error=str(exc), error_kind=classify_error(exc))
+        message = str(exc)
+        if isinstance(exc, json.JSONDecodeError):
+            # On its own the message is "Expecting value: line 1 column 1
+            # (char 0)", which says nothing about where it came from.
+            message = f"the device's answer was not the JSON lazydeck expected ({exc})"
+        emit(False, error=message, error_kind=classify_error(exc))
         return 1
     return 0
 
