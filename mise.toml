@@ -1,8 +1,10 @@
 [tools]
-go = "1.27.5"
+go = "1.28rc1"
 python = "3.14.10"
 uv = "0.13.17"
 just = "1.59.0"
 goreleaser = "2.20.3"
-golangci-lint = "2.16.0"
+# Release v2.16.0 cannot read Go 1.28 export data. This main commit depends
+# on x/tools v0.54.0, which can when mise builds it with the Go pin above.
+"go:github.com/golangci/golangci-lint/v2/cmd/golangci-lint" = "v2.16.1-0.20261215225338-a6dc024d78db"
 syft = "1.57.2"

@@ -76,6 +76,10 @@
         let pkgs = import nixpkgs { inherit system; };
         in {
           default = pkgs.mkShell {
+            # Locked nixpkgs has Go 1.27.0 and no Go 1.28 RC. buildGoModule
+            # already sets GOTOOLCHAIN=local; do the same here so go.mod's
+            # toolchain line does not download go1.28rc1.
+            GOTOOLCHAIN = "local";
             packages = with pkgs; [
               go
               uv

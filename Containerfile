@@ -19,7 +19,7 @@
 # needs a real LAN/device/license.
 
 FROM ghcr.io/astral-sh/uv:0.13.17@sha256:8378047194bd6f361220fb1a9af9cebb3f348ae967f2c7d5997d47fc3dd64fe9 AS uv
-FROM docker.io/library/golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS toolchain
+FROM docker.io/library/golang:1.28rc1-bookworm@sha256:d9972b3b41ddf1301b57cfcca619230d458d57c7e984a1e981da27ea47d8fe90 AS toolchain
 
 COPY --from=uv /uv /uvx /usr/local/bin/
 
