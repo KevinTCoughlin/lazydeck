@@ -478,3 +478,26 @@ func TestEditDistanceAndSuggest(t *testing.T) {
 		t.Errorf("long key: %q", got)
 	}
 }
+
+func TestCheckDeviceRoute(t *testing.T) {
+	const devices = `[[device]]
+name = "/"
+machine = "deck.local"
+[[device]]
+name = "team//deck"
+machine = "other.local"
+`
+	_, local := CheckDevices([]byte(devices))
+	path := filepath.Join(t.TempDir(), "registry.toml")
+	writeFile(t, path, devices)
+	t.Setenv(EnvRegistryMode, "")
+	shared, ok := checkRegistry("", &Config{}, path)
+	if !ok {
+		t.Fatal("missing registry")
+	}
+	for _, findings := range [][]Finding{local, shared.Findings} {
+		if len(findings) != 1 || !strings.Contains(findingsText(findings), `warning: device "/": the API cannot route`) {
+			t.Errorf("unexpected findings: %+v", findings)
+		}
+	}
+}

@@ -184,6 +184,15 @@ func readBounded(path string) ([]byte, error) {
 	return data, nil
 }
 
+// ServeMux treats even an escaped slash on its own as a subtree marker.
+// Embedded slashes are fine when the client escapes the whole identifier.
+func checkDeviceRoute(d Device) []Finding {
+	if d.Name != "/" {
+		return nil
+	}
+	return []Finding{{SeverityWarning, `device "/": the API cannot route this name, choose another name to use it with lazydeck serve`}}
+}
+
 // checkRegistry reports on the shared registry, if one is configured.
 func checkRegistry(devicesPath string, cfg *Config, override string) (FileReport, bool) {
 	report := FileReport{Label: "shared registry"}
@@ -206,6 +215,9 @@ func checkRegistry(devicesPath string, cfg *Config, override string) (FileReport
 	if err != nil {
 		report.Findings = append(report.Findings, Finding{SeverityError, err.Error()})
 		return report, true
+	}
+	for _, d := range shared {
+		report.Findings = append(report.Findings, checkDeviceRoute(d)...)
 	}
 	_, state := mergeDevices(shared, cfg.Devices, mode)
 	report.Summary = fmt.Sprintf("%s, %s mode", plural(len(shared), "shared device"), mode)
@@ -255,6 +267,7 @@ func CheckDevices(data []byte) (*Config, []Finding) {
 
 	firstByName := make(map[string]int, len(cfg.Devices))
 	for i, d := range cfg.Devices {
+		findings = append(findings, checkDeviceRoute(d)...)
 		label := fmt.Sprintf("device #%d", i+1)
 		if strings.TrimSpace(d.Name) != "" {
 			label += fmt.Sprintf(" (%q)", d.Name)

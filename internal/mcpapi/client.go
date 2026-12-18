@@ -223,7 +223,7 @@ func (c *Client) Discover(ctx context.Context, timeoutSeconds float64) ([]map[st
 // Pair calls POST /v1/devices/{id}/pair.
 func (c *Client) Pair(ctx context.Context, deviceID string) (map[string]any, error) {
 	var out map[string]any
-	path := fmt.Sprintf("/v1/devices/%s/pair", url.PathEscape(deviceID))
+	path := fmt.Sprintf("/v1/devices/%s/pair", escapeID(deviceID))
 	if err := c.do(ctx, http.MethodPost, path, nil, &out); err != nil {
 		return nil, err
 	}
@@ -233,7 +233,7 @@ func (c *Client) Pair(ctx context.Context, deviceID string) (map[string]any, err
 // Status calls GET /v1/devices/{id}/status.
 func (c *Client) Status(ctx context.Context, deviceID string) (map[string]any, error) {
 	var out map[string]any
-	path := fmt.Sprintf("/v1/devices/%s/status", url.PathEscape(deviceID))
+	path := fmt.Sprintf("/v1/devices/%s/status", escapeID(deviceID))
 	if err := c.do(ctx, http.MethodGet, path, nil, &out); err != nil {
 		return nil, err
 	}
@@ -245,7 +245,7 @@ func (c *Client) ListGames(ctx context.Context, deviceID string) ([]any, error) 
 	var out struct {
 		Games []any `json:"games"`
 	}
-	path := fmt.Sprintf("/v1/devices/%s/games", url.PathEscape(deviceID))
+	path := fmt.Sprintf("/v1/devices/%s/games", escapeID(deviceID))
 	if err := c.do(ctx, http.MethodGet, path, nil, &out); err != nil {
 		return nil, err
 	}
@@ -272,7 +272,7 @@ func (c *Client) Deploy(ctx context.Context, deviceID, gameID, directory string,
 	if len(argv) > 0 {
 		body["argv"] = argv
 	}
-	path := fmt.Sprintf("/v1/devices/%s/deployments", url.PathEscape(deviceID))
+	path := fmt.Sprintf("/v1/devices/%s/deployments", escapeID(deviceID))
 	if err := c.do(ctx, http.MethodPost, path, body, &out); err != nil {
 		return Job{}, err
 	}
@@ -286,7 +286,7 @@ func (c *Client) SyncLogs(ctx context.Context, deviceID, gameID, directory strin
 		Job Job `json:"job"`
 	}
 	body := map[string]any{"game_id": gameID, "directory": directory}
-	path := fmt.Sprintf("/v1/devices/%s/logs/sync", url.PathEscape(deviceID))
+	path := fmt.Sprintf("/v1/devices/%s/logs/sync", escapeID(deviceID))
 	if err := c.do(ctx, http.MethodPost, path, body, &out); err != nil {
 		return Job{}, err
 	}
@@ -301,7 +301,7 @@ func (c *Client) Launch(ctx context.Context, deviceID, gameID string) (Job, erro
 	var out struct {
 		Job Job `json:"job"`
 	}
-	path := fmt.Sprintf("/v1/devices/%s/games/%s/launch", url.PathEscape(deviceID), url.PathEscape(gameID))
+	path := fmt.Sprintf("/v1/devices/%s/games/%s/launch", escapeID(deviceID), escapeID(gameID))
 	if err := c.do(ctx, http.MethodPost, path, nil, &out); err != nil {
 		return Job{}, err
 	}
@@ -314,7 +314,7 @@ func (c *Client) Launch(ctx context.Context, deviceID, gameID string) (Job, erro
 // that to an agent in the API's own words.
 func (c *Client) Stop(ctx context.Context, deviceID, gameID string) (map[string]any, error) {
 	var out map[string]any
-	path := fmt.Sprintf("/v1/devices/%s/games/%s/stop", url.PathEscape(deviceID), url.PathEscape(gameID))
+	path := fmt.Sprintf("/v1/devices/%s/games/%s/stop", escapeID(deviceID), escapeID(gameID))
 	if err := c.do(ctx, http.MethodPost, path, nil, &out); err != nil {
 		return nil, err
 	}
@@ -326,7 +326,7 @@ func (c *Client) GetJob(ctx context.Context, jobID string) (Job, error) {
 	var out struct {
 		Job Job `json:"job"`
 	}
-	path := fmt.Sprintf("/v1/jobs/%s", url.PathEscape(jobID))
+	path := fmt.Sprintf("/v1/jobs/%s", escapeID(jobID))
 	if err := c.do(ctx, http.MethodGet, path, nil, &out); err != nil {
 		return Job{}, err
 	}
@@ -338,7 +338,7 @@ func (c *Client) CancelJob(ctx context.Context, jobID string) (Job, error) {
 	var out struct {
 		Job Job `json:"job"`
 	}
-	path := fmt.Sprintf("/v1/jobs/%s", url.PathEscape(jobID))
+	path := fmt.Sprintf("/v1/jobs/%s", escapeID(jobID))
 	if err := c.do(ctx, http.MethodDelete, path, nil, &out); err != nil {
 		return Job{}, err
 	}
@@ -368,5 +368,18 @@ func (c *Client) WaitForJob(ctx context.Context, jobID string, pollInterval time
 			return job, ctx.Err()
 		case <-time.After(pollInterval):
 		}
+	}
+}
+
+// escapeID keeps the identifier in one route segment. PathEscape leaves
+// literal dot segments alone, so ServeMux would clean them before routing.
+func escapeID(id string) string {
+	switch id {
+	case ".":
+		return "%2E"
+	case "..":
+		return "%2E%2E"
+	default:
+		return url.PathEscape(id)
 	}
 }
