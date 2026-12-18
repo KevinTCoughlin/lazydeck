@@ -216,3 +216,21 @@ func TestWaitForJobTimeout(t *testing.T) {
 		t.Errorf("job.Status = %q, want running (last known snapshot)", job.Status)
 	}
 }
+
+func TestStatusDevicePath(t *testing.T) {
+	for _, id := range []string{".", "..", "/deck", "deck/", "a//b", "a/../b", "%2E"} {
+		t.Run(id, func(t *testing.T) {
+			mux := http.NewServeMux()
+			mux.HandleFunc("GET /v1/devices/{id}/status", func(w http.ResponseWriter, r *http.Request) {
+				if got := r.PathValue("id"); got != id {
+					t.Errorf("got device %q, want %q", got, id)
+				}
+				writeJSON(t, w, http.StatusOK, map[string]any{"status": map[string]any{"state": "ready"}})
+			})
+			cli, _ := newTestServer(t, mux.ServeHTTP)
+			if _, err := cli.Status(t.Context(), id); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
