@@ -295,6 +295,35 @@ func TestWizardNavigationAndViews(t *testing.T) {
 	}
 }
 
+// TestWizardDevkitWithoutAddress: a devkit that announced only an IPv6
+// address comes back from discovery with no address. It is listed as such
+// and can't be added, since that would save a device with no machine.
+func TestWizardDevkitWithoutAddress(t *testing.T) {
+	m := newTestModel(t, 0)
+	m = sendKey(m, "a")
+	m, _ = update(t, m, discoverResultMsg{forWizard: true, found: []client.DiscoveredDevice{
+		{Name: "v6deck", Port: 32000},
+		{Name: "one", Address: "192.0.2.1", Port: 32000},
+	}})
+	if v := m.View(); !strings.Contains(v, "no IPv4 address") || strings.Contains(v, " :32000") {
+		t.Errorf("wizard list view:\n%s", v)
+	}
+	got, cmd := update(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd != nil || got.mode != modeWizard || len(got.devices) != 0 {
+		t.Errorf("enter on a devkit with no address: mode %v, %d devices, cmd %v", got.mode, len(got.devices), cmd != nil)
+	}
+	m = sendKey(m, "j")
+	if got, _ := update(t, m, tea.KeyMsg{Type: tea.KeyEnter}); len(got.devices) != 1 || got.devices[0].dev.Machine != "192.0.2.1" {
+		t.Errorf("the devkit with an address should still be addable: %+v", got.devices)
+	}
+
+	plain := newTestModel(t, 0)
+	plain, _ = update(t, plain, discoverResultMsg{found: []client.DiscoveredDevice{{Name: "v6deck", Port: 32000}}})
+	if last := plain.log[len(plain.log)-1]; !strings.Contains(last, "no IPv4 address") {
+		t.Errorf("f should say the devkit has no usable address, logged %q", last)
+	}
+}
+
 // TestWizardPersistsToDevicesToml: with a config path, the picked devkit is
 // written to devices.toml before it is registered.
 func TestWizardPersistsToDevicesToml(t *testing.T) {

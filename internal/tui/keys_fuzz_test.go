@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -38,6 +40,8 @@ func FuzzKeySequence(f *testing.F) {
 	f.Add([]byte{19, 253, 200, 7, 7, 7}, uint8(0))
 	f.Add([]byte{6, 26, 27, 0, 11, 0}, uint8(4))
 	f.Add([]byte{28, 27, 0, 250, 1, 1, 28, 0, 250, 3, 2}, uint8(2))
+	f.Add([]byte{11, 249, 1, 1, 15, 247, 1, 2, 246, 1, 2, 24, 248, 1, 3, 245, 244, 243}, uint8(3))
+	f.Add([]byte{19, 254, 0, 8, 8, 0, 18, 254, 1}, uint8(1)) // wizard: pick the devkit with no address
 	cli := &client.Client{PythonDir: "/nonexistent", UVPath: "/nonexistent/uv"}
 	f.Fuzz(func(t *testing.T, seq []byte, n uint8) {
 		if len(seq) > 400 {
@@ -58,7 +62,8 @@ func FuzzKeySequence(f *testing.F) {
 				i += 2
 			case b == 254 && i+1 < len(seq):
 				msg = discoverResultMsg{forWizard: seq[i+1]%2 == 0, found: []client.DiscoveredDevice{
-					{Name: "new deck", Address: "192.0.2.9"}, {Name: "-x", Address: "192.0.2.10"}}}
+					{Name: "new deck", Address: "192.0.2.9"}, {Name: "-x", Address: "192.0.2.10"},
+					{Name: "v6 only", Port: 32000}}}
 				i++
 			case b == 253 && i+2 < len(seq):
 				msg = actionDoneMsg{index: int(seq[i+1]%8) - 1, opID: uint64(seq[i+2] % 8), action: "deploy g"}
@@ -74,6 +79,43 @@ func FuzzKeySequence(f *testing.F) {
 				}
 				msg = screenshotResultMsg{index: int(seq[i+1]%8) - 1, opID: uint64(seq[i+2] % 8), shot: shot, err: err}
 				i += 2
+			case b == 249 && i+2 < len(seq):
+				games := []any{map[string]any{"gameid": "Gridlock"}, "x\x1b[2J", nil, 3.5}[:int(seq[i+2])%5]
+				var err error
+				if seq[i+1]%4 == 0 {
+					games, err = nil, &client.CLIError{Kind: "unreachable", Message: "no route to host"}
+				}
+				msg = listGamesResultMsg{index: int(seq[i+1]%8) - 1, opID: uint64(seq[i+2] % 8), games: games, err: err}
+				i += 2
+			case b == 248 && i+2 < len(seq):
+				var err error
+				if seq[i+1]%3 == 0 {
+					err = errors.New("exit status 1")
+				}
+				output := []string{"", "pong\n", strings.Repeat("ü", 300)}[int(seq[i+2])%3]
+				msg = customCmdDoneMsg{index: int(seq[i+1]%8) - 1, opID: uint64(seq[i+2] % 8), name: "ping", output: output, err: err}
+				i += 2
+			case b == 247 && i+2 < len(seq):
+				info := &client.ConnectionInfo{Address: "192.0.2.1", Login: "deck", KeyPath: "/k", KnownHostsPath: "/h h"}
+				var err error
+				if seq[i+1]%3 == 0 {
+					info, err = nil, &client.CLIError{Kind: "unreachable", Message: "could not get the login name"}
+				}
+				msg = connInfoMsg{index: int(seq[i+1]%8) - 1, opID: uint64(seq[i+2] % 8), info: info, err: err}
+				i += 2
+			case b == 246 && i+2 < len(seq):
+				var err error
+				if seq[i+1]%2 == 0 {
+					err = errors.New("exit status 255")
+				}
+				msg = shellExitedMsg{index: int(seq[i+1]%8) - 1, opID: uint64(seq[i+2] % 8), err: err}
+				i += 2
+			case b == 245:
+				msg = autoRefreshTickMsg{}
+			case b == 244:
+				msg = initialRefreshMsg{}
+			case b == 243:
+				msg = m.spinner.Tick()
 			case b == 251 && i+2 < len(seq):
 				msg = tea.MouseMsg{X: int(seq[i+1]), Y: int(seq[i+2]), Action: tea.MouseActionPress, Button: tea.MouseButton(seq[i+1] % 6)}
 				i += 2
@@ -97,10 +139,31 @@ func FuzzKeySequence(f *testing.F) {
 					t.Fatalf("after %#v: prompt targets index %d outside %d devices", msg, idx, len(m.devices))
 				}
 			}
+			for _, d := range m.devices {
+				if d.dev.Machine == "" {
+					t.Fatalf("after %#v: device %q was added with no machine", msg, d.dev.Name)
+				}
+			}
 			if m.wizard.cursor < 0 || (len(m.wizard.items) > 0 && m.wizard.cursor >= len(m.wizard.items)) {
 				t.Fatalf("after %#v: wizard cursor %d with %d items", msg, m.wizard.cursor, len(m.wizard.items))
 			}
 			_ = m.View()
+		}
+
+		// No device may be left busy once its operation's result is in:
+		// answer whatever each one is waiting for and it must be free.
+		for i := range m.devices {
+			if !m.devices[i].busy {
+				continue
+			}
+			updated, _ := m.Update(statusResultMsg{index: i, opID: m.devices[i].opID, msg: "online"})
+			m = updated.(Model)
+			if m.devices[i].busy {
+				t.Fatalf("device %d is still busy after its operation %d finished", i, m.devices[i].opID)
+			}
+		}
+		if len(m.log) > maxLogEntries {
+			t.Fatalf("activity log holds %d lines", len(m.log))
 		}
 	})
 }

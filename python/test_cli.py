@@ -724,6 +724,60 @@ class DashValueParsingTests(unittest.TestCase):
         self.assertEqual(payload["error_kind"], "invalid-input")
 
 
+class RemoteScriptFailureTests(unittest.TestCase):
+    """list-games against a device whose on-device script fails or prints
+    something else. The error used to be "command failed, check console"
+    (lazydeck has no console) or, for output that is not JSON, the kind
+    invalid-input with "Expecting value: line 1 column 1 (char 0)"."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.home = self.tmp / "home"
+        (self.home / "devkit-utils").mkdir(parents=True)
+        self.ssh = LocalSSH(self.home)
+
+    def list_games(self, script: str | None):
+        if script is not None:
+            (self.home / "devkit-utils" / "steamos-list-games").write_text(script)
+        with (
+            mock.patch.object(
+                cli.dk, "_open_ssh_for_args_all", return_value=(self.ssh, None, None)
+            ),
+            contextlib.redirect_stdout(io.StringIO()) as output,
+        ):
+            code = cli.main(["list-games", "--machine", "steamdeck.local"])
+        return code, json.loads(output.getvalue())
+
+    def test_games_are_listed(self):
+        code, payload = self.list_games('print(\'[{"gameid": "Gridlock"}]\')')
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["data"], [{"gameid": "Gridlock"}])
+
+    def test_missing_script_says_what_failed(self):
+        code, payload = self.list_games(None)
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["error_kind"], "script-error")
+        self.assertIn("exit status 2", payload["error"])
+        self.assertIn("steamos-list-games", payload["error"])
+        self.assertNotIn("check console", payload["error"])
+
+    def test_failing_script_reports_its_last_error_line(self):
+        code, payload = self.list_games(
+            "import sys\nprint('warming up', file=sys.stderr)\nraise KeyError('shortcuts.vdf')"
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["error_kind"], "script-error")
+        self.assertIn("exit status 1", payload["error"])
+        self.assertIn("KeyError: 'shortcuts.vdf'", payload["error"])
+
+    def test_output_that_is_not_json_is_a_script_error(self):
+        code, payload = self.list_games("print('Steam is updating, try again later')")
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["error_kind"], "script-error")
+        self.assertIn("not the JSON lazydeck expected", payload["error"])
+
+
 class ClassifyErrorTests(unittest.TestCase):
     # FileNotFoundError and PermissionError subclass OSError, and used to be
     # caught by the network OSError check first: a missing local rsync or an

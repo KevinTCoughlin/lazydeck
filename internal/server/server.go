@@ -221,6 +221,17 @@ type jsonErrorInterceptor struct {
 }
 
 func (w *jsonErrorInterceptor) WriteHeader(status int) {
+	// ServeMux answers a path it would clean ("/v1/devices//status" from an
+	// empty device id, or an id of "." or "..") with a redirect to the
+	// cleaned path: an HTML body for GET and none at all for POST. No
+	// handler here redirects and the cleaned path names something else, so
+	// such a path is simply not found.
+	if status == http.StatusMovedPermanently || status == http.StatusTemporaryRedirect || status == http.StatusPermanentRedirect {
+		w.Header().Del("Location")
+		w.status, w.handled = http.StatusNotFound, true
+		writeErrorStatus(w.ResponseWriter, http.StatusNotFound, "not-found", http.StatusText(http.StatusNotFound))
+		return
+	}
 	if (status == http.StatusNotFound || status == http.StatusMethodNotAllowed) &&
 		w.Header().Get("Content-Type") != "application/json" {
 		w.status = status

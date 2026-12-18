@@ -241,6 +241,10 @@ func CheckDevices(data []byte) (*Config, []Finding) {
 		return nil, findings
 	}
 
+	if conflict := caseConflict(md); conflict != "" {
+		add(SeverityError, "%s", conflict)
+	}
+
 	for _, key := range undecodedKeys(md) {
 		known := knownRootKeys
 		if strings.HasPrefix(key, "device.") {

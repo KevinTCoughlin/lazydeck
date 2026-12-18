@@ -797,6 +797,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		for _, d := range msg.found {
+			if d.Address == "" {
+				m.log = append(m.log, fmt.Sprintf("discover: found %q, but it announced no IPv4 address", d.Name))
+				continue
+			}
 			m.log = append(m.log, fmt.Sprintf("discover: found %q at %s:%d — add it to devices.toml", d.Name, d.Address, d.Port))
 		}
 		return m, nil
@@ -1352,6 +1356,12 @@ func (m Model) updateWizard(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		found := m.wizard.items[m.wizard.cursor]
+		if found.Address == "" {
+			// A devkit that has announced only an IPv6 address: the bridge
+			// reports no address for it, and its row says so. Adding it
+			// would save a device with an empty machine to devices.toml.
+			return m, nil
+		}
 		// The name is saved to devices.toml and shown by every other
 		// command, so it is cleaned here and not only when drawn.
 		dev := config.Device{Name: clean(found.Name), Machine: found.Address}
@@ -1711,6 +1721,9 @@ func (m Model) wizardView() string {
 		}
 		// Names and addresses come from mDNS, so from anything on the LAN.
 		line := fmt.Sprintf("%s%-24s %s:%d", cursor, clean(d.Name), clean(d.Address), d.Port)
+		if d.Address == "" {
+			line = fmt.Sprintf("%s%-24s no IPv4 address, can't be added", cursor, clean(d.Name))
+		}
 		b.WriteString(style.Render(truncate(line, m.viewWidth()-1)) + "\n")
 	}
 	b.WriteString("\n" + helpStyle.Render("↑/↓ select · enter add + register · esc cancel"))

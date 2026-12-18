@@ -284,3 +284,42 @@ func TestRegistryMergeKeepsLocalDuplicates(t *testing.T) {
 		t.Fatalf("devices = %s, want %s", got, want)
 	}
 }
+
+// TestKeysDifferingOnlyByCaseAreRejected: the TOML decoder matches keys to
+// fields without regard to case, so `Machine` and `machine` in one device
+// both set its machine and the winner changed from load to load (map
+// order); [[Device]] beside [[device]] replaced the whole list the same
+// way. Such a file is refused, with both spellings named. One spelling on
+// its own, in any case, still loads.
+func TestKeysDifferingOnlyByCaseAreRejected(t *testing.T) {
+	dir := t.TempDir()
+	local := filepath.Join(dir, "devices.toml")
+	for name, body := range map[string]string{
+		"device key":    "[[device]]\nname = \"deck\"\nMachine = \"10.0.0.1\"\nmachine = \"10.0.0.2\"\n",
+		"table header":  "[[device]]\nname = \"a\"\nmachine = \"x\"\n[[Device]]\nname = \"b\"\nmachine = \"y\"\n",
+		"root key":      "Registry_Mode = \"merge\"\nregistry_mode = \"replace\"\n",
+		"second device": "[[device]]\nname = \"a\"\nmachine = \"x\"\n[[device]]\nname = \"b\"\nNAME = \"c\"\nmachine = \"y\"\n",
+	} {
+		writeFile(t, local, body)
+		_, err := Load(local)
+		if err == nil || !strings.Contains(err.Error(), "differ only by case") {
+			t.Errorf("%s: Load = %v, want a case conflict error", name, err)
+		}
+		if _, findings := CheckDevices([]byte(body)); countSeverity(findings, SeverityError) == 0 {
+			t.Errorf("%s: config check reports no error: %+v", name, findings)
+		}
+	}
+
+	writeFile(t, local, "[[device]]\nName = \"deck\"\nMACHINE = \"10.0.0.1\"\n[[device]]\nname = \"lab\"\nmachine = \"10.0.0.2\"\n")
+	cfg, err := Load(local)
+	if err != nil || len(cfg.Devices) != 2 || cfg.Devices[0].Machine != "10.0.0.1" || cfg.Devices[1].Name != "lab" {
+		t.Fatalf("one spelling per key should load: %+v, %v", cfg, err)
+	}
+
+	shared := filepath.Join(dir, "shared.toml")
+	writeFile(t, local, "")
+	writeFile(t, shared, "[[device]]\nname = \"lab-01\"\nmachine = \"10.0.0.11\"\nMachine = \"10.0.0.99\"\n")
+	if _, err := LoadWithOptions(local, LoadOptions{Registry: shared}); err == nil || !strings.Contains(err.Error(), "differ only by case") {
+		t.Errorf("registry: Load = %v, want a case conflict error", err)
+	}
+}

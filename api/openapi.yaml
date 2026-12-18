@@ -519,7 +519,9 @@ components:
       type: object
       properties:
         name: { type: string }
-        address: { type: string }
+        address:
+          type: string
+          description: IPv4 address. Empty for a devkit that announced none (IPv6 only).
         port: { type: integer }
     ApiError:
       type: object

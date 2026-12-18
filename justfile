@@ -41,19 +41,22 @@ test:
 
 # `just test` runs only the seed corpus; nightly fuzzes 15s per target too.
 # Fuzz each API-key parser, the authenticator, AddDevice, config.yml, the
-# `config check` validators, the launch route's game-id check, cli.py's argv
-# and output, the command preview's quoting, the MCP client's response
-# decoding, and the TUI's key handling, layout fit, ssh argv, row truncation
-# and device output for `time`
-# (default 15s).
+# `config check` validators, the launch route's game-id check, any request to
+# the API, the job state machine, cli.py's argv and output, the command
+# preview's quoting, the MCP client's response decoding, the TUI's key
+# handling, layout fit, ssh argv, text cleaning, row truncation and device
+# output, and mDNS discovery (packet parser and threads, no network) for
+# `time` (default 15s).
 fuzz time="15s":
     for target in FuzzParseID FuzzParseScopes FuzzParseDevices FuzzAuthenticate; do go test ./internal/apikey -run '^$' -fuzz "^${target}\$" -fuzztime {{time}}; done
     go test ./internal/config -run '^$' -fuzz '^FuzzAddDevice$' -fuzztime {{time}}
     for target in FuzzLoadUserConfig FuzzCheckDevices FuzzCheckUserConfig; do go test ./internal/config -run '^$' -fuzz "^${target}\$" -fuzztime {{time}}; done
-    go test ./internal/server -run '^$' -fuzz '^FuzzLaunchGameID$' -fuzztime {{time}}
+    for target in FuzzLaunchGameID FuzzAPIRequest; do go test ./internal/server -run '^$' -fuzz "^${target}\$" -fuzztime {{time}}; done
+    go test ./internal/jobs -run '^$' -fuzz '^FuzzJobLifecycle$' -fuzztime {{time}}
     for target in FuzzCLIArgv FuzzParseEnvelope FuzzPreview; do go test ./internal/client -run '^$' -fuzz "^${target}\$" -fuzztime {{time}}; done
     go test ./internal/mcpapi -run '^$' -fuzz '^FuzzResponse$' -fuzztime {{time}}
-    for target in FuzzKeySequence FuzzViewFits FuzzSSHArgs FuzzTruncate FuzzDeviceOutput; do go test ./internal/tui -run '^$' -fuzz "^${target}\$" -fuzztime {{time}}; done
+    for target in FuzzKeySequence FuzzViewFits FuzzSSHArgs FuzzClean FuzzTruncate FuzzDeviceOutput; do go test ./internal/tui -run '^$' -fuzz "^${target}\$" -fuzztime {{time}}; done
+    cd {{python_dir}} && LAZYDECK_FUZZ_SECONDS={{time}} uv run --frozen python -m unittest -v test_discovery.DiscoveryFuzzTests
 
 # Full lint pass: golangci-lint (falls back to go vet if not installed),
 # ruff (falls back to py_compile if not installed), plus gofmt.
