@@ -1,7 +1,7 @@
 [tools]
 go = "1.28rc1"
 python = "3.14.10"
-uv = "0.13.17"
+uv = "0.14.0"
 just = "1.59.0"
 goreleaser = "2.20.3"
 # Release v2.16.0 cannot read Go 1.28 export data. This main commit depends
