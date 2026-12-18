@@ -11,6 +11,29 @@ the last release are collected in the open `chore(main): release …` pull
 request rather than an Unreleased section here. Earlier entries follow
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.0](https://github.com/KevinTCoughlin/lazydeck/compare/v0.5.10...v0.6.0) (2026-12-18)
+
+
+### Added
+
+* add `lazydeck config check`; time out ssh to an unresponsive devkit ([#187](https://github.com/KevinTCoughlin/lazydeck/issues/187)) ([861e37c](https://github.com/KevinTCoughlin/lazydeck/commit/861e37c447da8cb7e00ec68c7df32ddd37193a1e))
+* **launch:** launch deployed titles through steam-devkit-rpc run-game ([#182](https://github.com/KevinTCoughlin/lazydeck/issues/182)) ([82df817](https://github.com/KevinTCoughlin/lazydeck/commit/82df8178bcf1d36073688dd4b5e799ed9239d08d))
+* **tui:** capture device screenshots with c ([#184](https://github.com/KevinTCoughlin/lazydeck/issues/184)) ([3f72a5c](https://github.com/KevinTCoughlin/lazydeck/commit/3f72a5c4a080a59464ba70a89c951708e620e543))
+
+
+### Fixed
+
+* **client:** pass cli.py values as --flag=value and harden device input ([#183](https://github.com/KevinTCoughlin/lazydeck/issues/183)) [skip ci] ([46ca22e](https://github.com/KevinTCoughlin/lazydeck/commit/46ca22eeec0951680e6063fd2a14e210b34652ea))
+* escape dot IDs in MCP routes and warn about a slash-only device name ([#193](https://github.com/KevinTCoughlin/lazydeck/issues/193)) ([a258f12](https://github.com/KevinTCoughlin/lazydeck/commit/a258f12a17c199404eec3b9d77fb94dbf9f4950b))
+* keep a long session flat: one mDNS sweep at a time, bounded activity log, rsync output that isn't UTF-8 ([#189](https://github.com/KevinTCoughlin/lazydeck/issues/189)) ([8250f7b](https://github.com/KevinTCoughlin/lazydeck/commit/8250f7b52cf10182834430a13484730fcbb54a6b))
+* keep the configured devkit login, quote ssh known_hosts, fit small terminals ([#186](https://github.com/KevinTCoughlin/lazydeck/issues/186)) ([ea291c1](https://github.com/KevinTCoughlin/lazydeck/commit/ea291c10ccd558538ca9fb53cf686397cded7763))
+* survive bad mDNS packets, explain device script failures, refuse case-clashing keys ([#192](https://github.com/KevinTCoughlin/lazydeck/issues/192)) ([77ce98d](https://github.com/KevinTCoughlin/lazydeck/commit/77ce98d2f4822bc7863d2c8038b0cff5e416eb96))
+
+
+### Dependencies
+
+* bump github.com/modelcontextprotocol/go-sdk ([#175](https://github.com/KevinTCoughlin/lazydeck/issues/175)) ([520f2e0](https://github.com/KevinTCoughlin/lazydeck/commit/520f2e07a0a307030dde8d05577d466d93484cd0))
+
 ## [0.5.10](https://github.com/KevinTCoughlin/lazydeck/compare/v0.5.9...v0.5.10) (2026-12-14)
 
 
