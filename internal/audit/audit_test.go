@@ -47,6 +47,9 @@ func TestOpenAppendsAndNeverTruncates(t *testing.T) {
 		}
 		entries = append(entries, e)
 	}
+	if err := sc.Err(); err != nil {
+		t.Fatal(err)
+	}
 	if len(entries) != 2 || entries[0].Action != "deploy" || entries[1].Action != "logs.sync" {
 		t.Fatalf("entries = %+v", entries)
 	}

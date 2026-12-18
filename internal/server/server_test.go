@@ -379,6 +379,9 @@ func TestJobEventsStreamsUntilTerminal(t *testing.T) {
 			}
 		}
 	}
+	if err := scanner.Err(); err != nil {
+		t.Fatalf("scan events: %v", err)
+	}
 	if !sawTerminal {
 		t.Fatal("stream ended without observing a terminal event (or the 5s context deadline cut the read off first)")
 	}
