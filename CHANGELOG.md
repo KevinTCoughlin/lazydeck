@@ -11,6 +11,13 @@ the last release are collected in the open `chore(main): release …` pull
 request rather than an Unreleased section here. Earlier entries follow
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.1](https://github.com/KevinTCoughlin/lazydeck/compare/v0.6.0...v0.6.1) (2026-12-19)
+
+
+### Fixed
+
+* **install:** reject ambiguous downloads before replacing the runtime ([#194](https://github.com/KevinTCoughlin/lazydeck/issues/194)) ([c6de6b1](https://github.com/KevinTCoughlin/lazydeck/commit/c6de6b10c34a10018bb0bea7d346fec74bf14aef))
+
 ## [0.6.0](https://github.com/KevinTCoughlin/lazydeck/compare/v0.5.10...v0.6.0) (2026-12-18)
 
 
