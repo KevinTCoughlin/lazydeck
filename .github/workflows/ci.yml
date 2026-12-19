@@ -73,7 +73,8 @@ jobs:
         run: |
           if [ -z "${BASE}" ] || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
             echo "relevant=true" >> "${GITHUB_OUTPUT}"
-          elif git diff --name-only "${BASE}" HEAD | grep -qE '^(go\.mod|go\.sum|flake\.nix|flake\.lock|\.github/workflows/ci\.yml|\.github/workflows/nix-vendor-hash\.yml|scripts/update-nix-vendor-hash\.sh)$'; then
+          elif ! git diff --quiet "${BASE}" HEAD -- go.mod go.sum flake.nix flake.lock \
+              .github/workflows/ci.yml .github/workflows/nix-vendor-hash.yml scripts/update-nix-vendor-hash.sh; then
             echo "relevant=true" >> "${GITHUB_OUTPUT}"
           else
             echo "relevant=false" >> "${GITHUB_OUTPUT}"
@@ -210,6 +211,7 @@ jobs:
         with:
           persist-credentials: false
       - run: shellcheck install.sh packaging/deb/postinstall.sh scripts/*.sh
+      - run: bash scripts/install-test.sh
 
   godot-floor:
     name: Godot plugin on its oldest supported Godot

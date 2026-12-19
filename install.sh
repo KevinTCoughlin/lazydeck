@@ -20,10 +20,6 @@ if [[ "${INSTALL_DIR}" == "/" || "${DATA_DIR}" == "/" ]]; then
   echo "lazydeck: refusing to install directly into the filesystem root" >&2
   exit 1
 fi
-if [[ ! "${version}" =~ ^[0-9A-Za-z._-]+$ ]]; then
-  echo "lazydeck: invalid VERSION ${version@Q}" >&2
-  exit 1
-fi
 
 case "$(uname -s)" in
   Darwin) goos="darwin" ;;
@@ -61,6 +57,12 @@ if [[ "${version}" == "latest" ]]; then
     echo "lazydeck: could not determine the latest release" >&2
     exit 1
   fi
+fi
+
+# Validate the resolved tag as well as explicit VERSION values.
+if [[ ! "${version}" =~ ^[0-9A-Za-z._-]+$ ]]; then
+  echo "lazydeck: invalid VERSION ${version}" >&2
+  exit 1
 fi
 
 # `nightly` is a rolling prerelease rebuilt from main; its tag is not
@@ -103,27 +105,40 @@ cleanup() {
 trap cleanup EXIT
 
 curl --fail --location --silent --show-error "${base_url}/checksums.txt" -o "${tmp}/checksums.txt"
-if [[ "${release_tag}" == "nightly" ]]; then
-  asset="$(awk -v suffix="_${goos}_${goarch}.tar.gz" '{ name = $2; sub(/^\*/, "", name) } name ~ /^lazydeck_/ && substr(name, length(name) - length(suffix) + 1) == suffix { print name; exit }' "${tmp}/checksums.txt")"
-  if [[ -z "${asset}" ]]; then
-    echo "lazydeck: the nightly release has no ${goos}/${goarch} archive" >&2
+# Pick exactly one archive before downloading it. Nightly snapshots embed
+# their build version in the filename, so the tag alone cannot identify it.
+suffix="_${goos}_${goarch}.tar.gz"
+asset=""
+expected=""
+while read -r digest name extra || [[ -n "$digest" ]]; do
+  name="${name#\*}"
+  if [[ "$release_tag" == nightly ]]; then
+    [[ "$name" == lazydeck_*"$suffix" ]] || continue
+  else
+    [[ "$name" == "lazydeck_${version}${suffix}" ]] || continue
+  fi
+  if [[ -n "$asset" ]]; then
+    echo "lazydeck: multiple ${goos}/${goarch} archives in checksums.txt" >&2
     exit 1
   fi
-  version="${asset#lazydeck_}"
-  version="${version%"_${goos}_${goarch}.tar.gz"}"
-else
-  asset="lazydeck_${version}_${goos}_${goarch}.tar.gz"
+  candidate="${name#lazydeck_}"
+  candidate="${candidate%"$suffix"}"
+  if [[ ! "$candidate" =~ ^[0-9A-Za-z._-]+$ || ! "$digest" =~ ^[0-9a-f]{64}$ || -n "$extra" ]]; then
+    echo "lazydeck: invalid archive entry in checksums.txt" >&2
+    exit 1
+  fi
+  asset="$name"
+  expected="$digest"
+  version="$candidate"
+done < "${tmp}/checksums.txt"
+if [[ -z "$asset" ]]; then
+  echo "lazydeck: no ${goos}/${goarch} archive for ${release_tag} in checksums.txt" >&2
+  exit 1
 fi
-readonly asset
 
 echo "lazydeck: downloading v${version} for ${goos}/${goarch}"
 curl --fail --location --silent --show-error "${base_url}/${asset}" -o "${tmp}/${asset}"
 
-expected="$(awk -v asset="${asset}" '$2 == asset || $2 == "*" asset {print $1; exit}' "${tmp}/checksums.txt")"
-if [[ -z "${expected}" ]]; then
-  echo "lazydeck: ${asset} is absent from checksums.txt" >&2
-  exit 1
-fi
 if command -v sha256sum >/dev/null 2>&1; then
   actual="$(sha256sum "${tmp}/${asset}" | awk '{print $1}')"
 else
@@ -134,7 +149,10 @@ if [[ "${actual}" != "${expected}" ]]; then
   exit 1
 fi
 
-if tar -tzf "${tmp}/${asset}" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
+# Read the entire listing. With pipefail, an early grep match can make
+# tar exit on SIGPIPE and hide the unsafe path.
+tar -tzf "${tmp}/${asset}" > "${tmp}/members"
+if grep -Eq '(^/|(^|/)\.\.(/|$))' "${tmp}/members"; then
   echo "lazydeck: release archive contains an unsafe path" >&2
   exit 1
 fi

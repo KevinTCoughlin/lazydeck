@@ -46,4 +46,7 @@ log "python unittest"
 log "shellcheck"
 (cd "${ROOT}" && shellcheck install.sh packaging/deb/postinstall.sh scripts/*.sh)
 
+log "installer"
+bash "${ROOT}/scripts/install-test.sh"
+
 log "all checks passed"
