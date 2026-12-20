@@ -149,15 +149,78 @@ if [[ "${actual}" != "${expected}" ]]; then
   exit 1
 fi
 
-# Read the entire listing. With pipefail, an early grep match can make
-# tar exit on SIGPIPE and hide the unsafe path.
-tar -tzf "${tmp}/${asset}" > "${tmp}/members"
-if grep -Eq '(^/|(^|/)\.\.(/|$))' "${tmp}/members"; then
-  echo "lazydeck: release archive contains an unsafe path" >&2
+validate_archive() (
+  # Use tar's escaped output and prevent environment options from changing
+  # what it lists. Read both listings to completion before interpreting them.
+  unset TAR_OPTIONS
+  export LC_ALL=C
+  tar -Ptzf "$1" > "${tmp}/members" &&
+    tar --numeric-owner -Ptvzf "$1" > "${tmp}/member-details" &&
+    awk -v members="${tmp}/members" '
+      function reject(reason) {
+        print "lazydeck: release archive contains " reason
+        failed = 1
+        exit 1
+      }
+      {
+        type = substr($1, 1, 1)
+        if (type != "-" && type != "d")
+          reject("an unsupported member type")
+
+        # GNU tar combines uid/gid; BSD tar has separate columns and a
+        # link count. A hardlink may also have a "link to" trailer.
+        if ($2 ~ /^-?[0-9]+\/-?[0-9]+$/)
+          columns = 6
+        else if ($2 ~ /^[0-9]+$/ && $3 ~ /^-?[0-9]+$/ && $4 ~ /^-?[0-9]+$/)
+          columns = 9
+        else
+          reject("unrecognized member metadata")
+        if ((getline path < members) != 1 || NF != columns || $NF != path)
+          reject("an unsafe path or unsupported member metadata")
+
+        # Release names use portable ASCII. Reject whitespace, backslash
+        # escapes, and aliases rather than decoding or rewriting them.
+        if (type == "d")
+          sub(/\/$/, "", path)
+        if (path !~ /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/ ||
+            path ~ /(^|\/)\.\.?($|\/)/)
+          reject("an unsafe path")
+
+        # Track implicit parent directories too, including their spelling.
+        key = tolower(path)
+        if (key in entries)
+          reject("a duplicate destination")
+        entries[key] = type
+        count = split(path, parts, "/")
+        prefix = ""
+        for (i = 1; i <= count; i++) {
+          prefix = prefix (i == 1 ? "" : "/") parts[i]
+          key = tolower(prefix)
+          if (key in spelling && spelling[key] != prefix)
+            reject("a case-insensitive destination collision")
+          spelling[key] = prefix
+          if (i < count) {
+            if (key in entries && entries[key] == "-")
+              reject("a file used as a directory")
+            parents[key] = 1
+          } else if (type == "-" && key in parents) {
+            reject("a file used as a directory")
+          }
+        }
+      }
+      END {
+        if (!failed && (NR == 0 || (getline path < members) != 0))
+          reject("an incomplete member listing")
+      }
+    ' "${tmp}/member-details" >&2
+)
+
+if ! validate_archive "${tmp}/${asset}"; then
+  echo "lazydeck: release archive failed preflight" >&2
   exit 1
 fi
 mkdir -p "${tmp}/release"
-tar -xzf "${tmp}/${asset}" -C "${tmp}/release"
+(unset TAR_OPTIONS; LC_ALL=C tar -xzf "${tmp}/${asset}" -C "${tmp}/release")
 
 for required in lazydeck python/cli.py python/pyproject.toml python/uv.lock; do
   if [[ ! -f "${tmp}/release/${required}" ]]; then
