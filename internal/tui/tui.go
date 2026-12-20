@@ -1137,6 +1137,11 @@ func (m Model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		if msg.Action != tea.MouseActionPress {
 			return m, nil
 		}
+		// In the wide layout, the detail and activity panels share these rows.
+		layout := m.panelLayout(m.headerView(), m.footerView())
+		if msg.X < 0 || msg.X >= layout.deviceWidth {
+			return m, nil
+		}
 		row := msg.Y - m.deviceListTop()
 		visible := m.visibleIndices()
 		start, end := m.deviceWindow(len(visible))
