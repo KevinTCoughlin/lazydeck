@@ -100,7 +100,7 @@ jobs:
       # Release v2.16.0 cannot read Go 1.28 export data (x/tools v0.53.0).
       # This unreleased main commit depends on x/tools v0.54.0; goinstall
       # compiles it with the toolchain from setup-go above.
-      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           version: v2.16.1-0.20261215225338-a6dc024d78db
           install-mode: goinstall
