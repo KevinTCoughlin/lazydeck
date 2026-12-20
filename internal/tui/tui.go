@@ -1741,7 +1741,14 @@ func (m Model) wizardView() string {
 		}
 		b.WriteString(style.Render(truncate(line, m.viewWidth()-1)) + "\n")
 	}
-	b.WriteString("\n" + helpStyle.Render("↑/↓ select · enter add + register · esc cancel"))
+	help := "↑/↓ select · enter add + register · esc cancel"
+	if lipgloss.Width(help) > m.viewWidth() {
+		help = "enter add + register · esc cancel"
+	}
+	if lipgloss.Width(help) > m.viewWidth() {
+		help = "enter add · esc cancel"
+	}
+	b.WriteString("\n" + helpStyle.Render(help))
 	return b.String()
 }
 

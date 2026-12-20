@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/kevintcoughlin/lazydeck/internal/client"
 	"github.com/kevintcoughlin/lazydeck/internal/config"
@@ -727,5 +728,17 @@ func TestActivityLogIsBounded(t *testing.T) {
 	}
 	if got := lastLog(m); got != "  - game2999" {
 		t.Fatalf("newest entry = %q", got)
+	}
+}
+
+func TestWizardFitsNarrowTerminal(t *testing.T) {
+	m := pressLayoutKey(newLayoutModel(40, 16, "deck"), "a")
+	m, _ = update(t, m, discoverResultMsg{forWizard: true, found: []client.DiscoveredDevice{{Name: "kit", Address: "192.0.2.1"}}})
+	view := m.View()
+	if width := lipgloss.Width(view); width > m.width {
+		t.Fatalf("wizard width %d exceeds terminal width %d", width, m.width)
+	}
+	if !strings.Contains(view, "esc cancel") {
+		t.Fatal("missing cancel hint")
 	}
 }
