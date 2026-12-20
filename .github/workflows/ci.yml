@@ -164,6 +164,13 @@ jobs:
           version: "2.20.3"
           # Signing needs the release workflow's OIDC identity; see release.yml.
           args: release --snapshot --clean --skip=sign
+      - name: Install and smoke-test snapshot tarball
+        run: |
+          prefix="$(mktemp -d)"
+          trap 'rm -rf -- "${prefix}"' EXIT
+          VERSION=nightly PREFIX="${prefix}" LAZYDECK_RELEASE_BASE_URL="file://${PWD}/dist" bash install.sh
+          "${prefix}/bin/lazydeck" version
+          test -f "${prefix}/share/lazydeck/python/cli.py"
       - name: Install and smoke-test Debian package
         run: |
           package="$(find dist -maxdepth 1 -name '*_linux_amd64.deb' -print -quit)"
@@ -211,6 +218,15 @@ jobs:
         with:
           persist-credentials: false
       - run: shellcheck install.sh packaging/deb/postinstall.sh scripts/*.sh
+      - run: bash scripts/install-test.sh
+
+  installer-macos:
+    name: Installer (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: bash scripts/install-test.sh
 
   godot-floor:
