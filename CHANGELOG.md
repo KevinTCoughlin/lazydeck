@@ -11,6 +11,14 @@ the last release are collected in the open `chore(main): release …` pull
 request rather than an Unreleased section here. Earlier entries follow
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.2](https://github.com/KevinTCoughlin/lazydeck/compare/v0.6.1...v0.6.2) (2026-12-20)
+
+
+### Fixed
+
+* **tui:** keep the device selection when moving the filter caret ([#203](https://github.com/KevinTCoughlin/lazydeck/issues/203)) ([9f6627c](https://github.com/KevinTCoughlin/lazydeck/commit/9f6627c49ada5deac31317a38f3e81034c981b2e))
+* **tui:** keep the selected devkit visible in the add wizard ([#199](https://github.com/KevinTCoughlin/lazydeck/issues/199)) ([21052d0](https://github.com/KevinTCoughlin/lazydeck/commit/21052d066d033e5f8fe47926de1fbc72874dbf86))
+
 ## [0.6.1](https://github.com/KevinTCoughlin/lazydeck/compare/v0.6.0...v0.6.1) (2026-12-20)
 
 
