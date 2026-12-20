@@ -409,6 +409,32 @@ func TestMouseClickSelectsDevice(t *testing.T) {
 
 }
 
+func TestMouseClickOutsideDevicePanelDoesNotSelectDevice(t *testing.T) {
+	m := New(nil, &config.Config{Devices: []config.Device{{Name: "first"}, {Name: "second"}}})
+	t.Cleanup(m.Shutdown)
+	m.width = 120
+	m.height = 30
+	layout := m.panelLayout(m.headerView(), m.footerView())
+	y := m.deviceListTop() + 1 // aligned with the second device
+	for _, tc := range []struct {
+		name string
+		x    int
+	}{
+		{"gutter", layout.deviceWidth},
+		{"detail", layout.deviceWidth + 2},
+		{"activity", layout.deviceWidth + layout.detailWidth + 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			updated, _ := m.Update(tea.MouseMsg{
+				Button: tea.MouseButtonLeft, Action: tea.MouseActionPress, X: tc.x, Y: y,
+			})
+			if got := updated.(Model).cursor; got != 0 {
+				t.Fatalf("click outside device panel moved cursor to %d; want 0", got)
+			}
+		})
+	}
+}
+
 func TestMouseClickAccountsForDevicePagination(t *testing.T) {
 	m := newTestModel(t, 12)
 	m.width = 120
