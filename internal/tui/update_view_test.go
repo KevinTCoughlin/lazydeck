@@ -230,6 +230,27 @@ func TestFilterInputKeys(t *testing.T) {
 	}
 }
 
+func TestFilterCaretMovementKeepsSelectedDevice(t *testing.T) {
+	m := newTestModelNamed(t, "alpha", "beta", "alfalfa")
+	m = sendKey(m, "/")
+	m = sendKey(m, "a")
+	m = sendKey(m, "l")
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyDown})
+
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyLeft})
+	if got := m.selectedDeviceIndex(); got != 2 {
+		t.Fatalf("moving the filter caret selected device %d, want 2", got)
+	}
+	if m.filterQuery != "al" {
+		t.Fatalf("moving the filter caret changed the query to %q", m.filterQuery)
+	}
+
+	m = sendKey(m, "l")
+	if m.filterQuery != "all" || m.cursor != 0 {
+		t.Errorf("editing the query should reset the list cursor: query=%q cursor=%d", m.filterQuery, m.cursor)
+	}
+}
+
 func TestWizardNavigationAndViews(t *testing.T) {
 	m := newTestModel(t, 0)
 	m = sendKey(m, "a")

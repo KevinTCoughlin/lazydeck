@@ -1110,8 +1110,10 @@ func (m Model) updateFilterInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	var cmd tea.Cmd
 	m.filterInput, cmd = m.filterInput.Update(msg)
-	m.filterQuery = m.filterInput.Value()
-	m.cursor = 0
+	if query := m.filterInput.Value(); query != m.filterQuery {
+		m.filterQuery = query
+		m.cursor = 0
+	}
 	return m, cmd
 }
 
