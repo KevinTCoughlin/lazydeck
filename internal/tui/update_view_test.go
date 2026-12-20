@@ -295,6 +295,37 @@ func TestWizardNavigationAndViews(t *testing.T) {
 	}
 }
 
+func TestWizardKeepsSelectionVisibleOnShortTerminal(t *testing.T) {
+	m := newLayoutModel(80, 16, "deck")
+	m = pressLayoutKey(m, "a")
+	var found []client.DiscoveredDevice
+	for i := 1; i <= 20; i++ {
+		found = append(found, client.DiscoveredDevice{Name: fmt.Sprintf("devkit-%02d", i), Address: "192.0.2.1"})
+	}
+	m, _ = update(t, m, discoverResultMsg{forWizard: true, found: found})
+	assertView := func(want string) {
+		t.Helper()
+		view := m.View()
+		if lines := strings.Count(view, "\n") + 1; lines > m.height {
+			t.Errorf("wizard view has %d lines for a %d-row terminal", lines, m.height)
+		}
+		for _, text := range []string{"lazydeck — add device", "> " + want, "esc cancel"} {
+			if !strings.Contains(view, text) {
+				t.Errorf("wizard view missing %q:\n%s", text, view)
+			}
+		}
+	}
+	assertView("devkit-01")
+	for i := 1; i < len(found); i++ {
+		m = pressLayoutKey(m, "j")
+	}
+	assertView("devkit-20")
+	for i := 1; i < len(found); i++ {
+		m = pressLayoutKey(m, "k")
+	}
+	assertView("devkit-01")
+}
+
 // TestWizardDevkitWithoutAddress: a devkit that announced only an IPv6
 // address comes back from discovery with no address. It is listed as such
 // and can't be added, since that would save a device with no machine.

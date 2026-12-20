@@ -1717,7 +1717,17 @@ func (m Model) wizardView() string {
 		b.WriteString("\n" + helpStyle.Render("esc back"))
 		return b.String()
 	}
-	for i, d := range m.wizard.items {
+	height := m.height
+	if height <= 0 {
+		height = 30
+	}
+	// Reserve the title, footer, and their blank lines so Bubble Tea
+	// doesn't clip the top of a long list and hide the selected device.
+	rows := max(1, height-4)
+	start := max(0, m.wizard.cursor-rows+1)
+	end := min(start+rows, len(m.wizard.items))
+	for i := start; i < end; i++ {
+		d := m.wizard.items[i]
 		cursor := "  "
 		style := lipgloss.NewStyle()
 		if i == m.wizard.cursor {
