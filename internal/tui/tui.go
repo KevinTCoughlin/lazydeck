@@ -1703,19 +1703,20 @@ func (m Model) helpView() string {
 func (m Model) wizardView() string {
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("lazydeck — add device") + "\n\n")
+	wrapStatus := func(text string) string { return ansi.Wrap(text, m.viewWidth(), "") }
 	if m.wizard.loading {
-		b.WriteString(m.spinner.View() + " discovering devkits on the LAN (mDNS, ~4s)...\n")
+		b.WriteString(wrapStatus(m.spinner.View()+" discovering devkits on the LAN (mDNS, ~4s)...") + "\n")
 		b.WriteString("\n" + helpStyle.Render("esc cancel"))
 		return b.String()
 	}
 	if m.wizard.err != nil {
-		b.WriteString(errStyle.Render("discover failed: "+clean(m.wizard.err.Error())) + "\n")
+		b.WriteString(errStyle.Render(wrapStatus("discover failed: "+clean(m.wizard.err.Error()))) + "\n")
 		b.WriteString("\n" + helpStyle.Render("esc back"))
 		return b.String()
 	}
 	if len(m.wizard.items) == 0 {
-		b.WriteString("No devkits announced themselves on the LAN.\n")
-		b.WriteString(dimStyle.Render("Make sure the Deck/Steam Machine is on the same network and Developer Mode pairing is enabled.") + "\n")
+		b.WriteString(wrapStatus("No devkits announced themselves on the LAN.") + "\n")
+		b.WriteString(dimStyle.Render(wrapStatus("Make sure the Deck/Steam Machine is on the same network and Developer Mode pairing is enabled.")) + "\n")
 		b.WriteString("\n" + helpStyle.Render("esc back"))
 		return b.String()
 	}
