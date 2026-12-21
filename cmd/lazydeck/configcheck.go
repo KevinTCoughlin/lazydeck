@@ -33,7 +33,7 @@ func runConfig(args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
 	}
 
-	reports, err := config.Check(config.CheckOptions{
+	reports, err := config.Check({
 		DevicesPath:    *devices,
 		UserConfigPath: *userConfig,
 		Registry:       *registry,

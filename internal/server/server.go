@@ -274,7 +274,7 @@ func (s *Server) findDevice(id string) (config.Device, bool) {
 			return d, true
 		}
 	}
-	return config.Device{}, false
+	return {}, false
 }
 
 // deviceOr404 resolves {id} or writes a not-found response and returns ok=false.
@@ -283,7 +283,7 @@ func (s *Server) deviceOr404(w http.ResponseWriter, r *http.Request) (config.Dev
 	d, ok := s.findDevice(id)
 	if !ok {
 		writeError(w, "not-found", fmt.Sprintf("no configured device %q", id))
-		return config.Device{}, false
+		return {}, false
 	}
 	return d, true
 }

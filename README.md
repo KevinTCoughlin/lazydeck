@@ -41,7 +41,7 @@ the CLI with one panel per configured device.
 
 ## Requirements
 
-- Go 1.26+ (module language floor; `go.mod`'s toolchain line, `mise.toml`, CI, and the Containerfile pin Go 1.28rc1)
+- Go 1.28rc1 (`go.mod`, `mise.toml`, CI, the Containerfile, and the Nix flake pin this release)
 - [`uv`](https://docs.astral.sh/uv/) (manages the Python 3.10+ venv/deps for you;
   first run needs network access to fetch them)
 - [`just`](https://github.com/casey/just) task runner

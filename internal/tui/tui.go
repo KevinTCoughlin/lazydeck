@@ -201,7 +201,7 @@ func NewWithPath(cli *client.Client, cfg *config.Config, path string) Model {
 func NewWithUserConfig(cli *client.Client, cfg *config.Config, path string, userCfg *config.UserConfig) Model {
 	devices := make([]deviceState, len(cfg.Devices))
 	for i, d := range cfg.Devices {
-		devices[i] = deviceState{dev: d, statusMsg: "unknown (press s to refresh)"}
+		devices[i] = {dev: d, statusMsg: "unknown (press s to refresh)"}
 	}
 	ti := textinput.New()
 	ti.CharLimit = 256

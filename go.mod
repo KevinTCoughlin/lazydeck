@@ -1,10 +1,8 @@
 module github.com/kevintcoughlin/lazydeck
 
-// Language floor for source builds. The toolchain line, mise.toml, CI, and
-// the Containerfile pin go1.28rc1 for development and release builds.
-go 1.26.0
-
-toolchain go1.28rc1
+// go1.28rc1 is the language version and the toolchain. mise.toml, CI,
+// the Containerfile, and the Nix flake pin the same release.
+go 1.28rc1
 
 require (
 	github.com/BurntSushi/toml v1.6.0

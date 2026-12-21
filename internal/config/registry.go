@@ -102,9 +102,9 @@ type RegistryInfo struct {
 // SharedRegistry reports the shared registry merged into cfg, if any.
 func (c *Config) SharedRegistry() (RegistryInfo, bool) {
 	if c.shared == nil {
-		return RegistryInfo{}, false
+		return {}, false
 	}
-	return RegistryInfo{
+	return {
 		Path:         c.shared.path,
 		Mode:         c.shared.mode,
 		Shared:       c.shared.shared,
