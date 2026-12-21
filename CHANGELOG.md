@@ -11,6 +11,14 @@ the last release are collected in the open `chore(main): release …` pull
 request rather than an Unreleased section here. Earlier entries follow
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.3](https://github.com/KevinTCoughlin/lazydeck/compare/v0.6.2...v0.6.3) (2026-12-21)
+
+
+### Fixed
+
+* **tui:** keep the main header on one line in narrow terminals ([#206](https://github.com/KevinTCoughlin/lazydeck/issues/206)) ([8049524](https://github.com/KevinTCoughlin/lazydeck/commit/80495248b5e6193f3861e53abe6e3ae54004a6a9))
+* **tui:** wrap add-device discovery messages on narrow terminals ([#204](https://github.com/KevinTCoughlin/lazydeck/issues/204)) ([ed6e5aa](https://github.com/KevinTCoughlin/lazydeck/commit/ed6e5aab339fcafc8f45299e8ad6c12812426581))
+
 ## [0.6.2](https://github.com/KevinTCoughlin/lazydeck/compare/v0.6.1...v0.6.2) (2026-12-20)
 
 
