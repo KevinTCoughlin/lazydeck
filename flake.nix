@@ -15,12 +15,44 @@
       # build metadata, which `lazydeck version --check` ignores.
       release = (builtins.fromJSON (builtins.readFile ./.release-please-manifest.json)).".";
       version = "${release}+${self.shortRev or self.dirtyShortRev or "dirty"}";
+      # Official go1.28rc1 tarballs. Locked nixpkgs still ships Go 1.27 and
+      # has no 1.28 package, and go.mod requires go1.28rc1.
+      goDist = {
+        x86_64-linux = {
+          url = "https://dl.google.com/go/go1.28rc1.linux-amd64.tar.gz";
+          hash = "sha256-XJLjofMC3hHeYKd7jOeUf1rJrzubQpArEF6kgMzGJmU=";
+        };
+        aarch64-linux = {
+          url = "https://dl.google.com/go/go1.28rc1.linux-arm64.tar.gz";
+          hash = "sha256-dUmEGO8z65vDcu3G2ihEqwbms+iN3sW/CVFo75mOHno=";
+        };
+      };
+      mkGo = pkgs: system: pkgs.stdenvNoCC.mkDerivation {
+        pname = "go";
+        version = "1.28rc1";
+        src = pkgs.fetchurl goDist.${system};
+        dontConfigure = true;
+        dontBuild = true;
+        # The linux tarball is a statically linked toolchain under go/.
+        installPhase = ''
+          runHook preInstall
+          mkdir -p "$out"
+          cp -a . "$out/"
+          runHook postInstall
+        '';
+        # buildGoModule reads these from the compiler package.
+        passthru = {
+          inherit (pkgs.go) GOARCH GOOS GO386 CGO_ENABLED;
+        };
+      };
     in {
       packages = forAllSystems (system:
         let
           pkgs = import nixpkgs { inherit system; };
+          go = mkGo pkgs system;
+          buildGoModule = pkgs.buildGoModule.override { go = go; };
         in {
-          default = pkgs.buildGoModule {
+          default = buildGoModule {
             pname = "lazydeck";
             inherit version;
             src = self;
@@ -73,21 +105,21 @@
         });
 
       devShells = forAllSystems (system:
-        let pkgs = import nixpkgs { inherit system; };
+        let
+          pkgs = import nixpkgs { inherit system; };
         in {
           default = pkgs.mkShell {
-            # Locked nixpkgs has Go 1.27.0 and no Go 1.28 RC. buildGoModule
-            # already sets GOTOOLCHAIN=local; do the same here so go.mod's
-            # toolchain line does not download go1.28rc1.
+            # Use the same go1.28rc1 toolchain as go.mod. GOTOOLCHAIN=local
+            # keeps `go` from downloading another copy. nixpkgs golangci-lint
+            # still tracks Go 1.27 export data, so lint with the mise pin.
             GOTOOLCHAIN = "local";
-            packages = with pkgs; [
-              go
-              uv
-              just
-              gopls
-              golangci-lint
-              ruff
-              shellcheck
+            packages = [
+              (mkGo pkgs system)
+              pkgs.uv
+              pkgs.just
+              pkgs.gopls
+              pkgs.ruff
+              pkgs.shellcheck
             ];
           };
         });
