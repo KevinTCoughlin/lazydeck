@@ -25,7 +25,8 @@ on:
     types: [completed]
 
 # Read by default. Each job replaces this with only the scopes it calls.
-permissions: read-all
+permissions:
+  contents: read
 
 jobs:
   label:

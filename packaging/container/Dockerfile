@@ -20,6 +20,7 @@ COPY lazydeck_*_linux_${TARGETARCH}.deb /tmp/lazydeck.deb
 RUN apt-get update \
  && apt-get install --yes --no-install-recommends /tmp/lazydeck.deb \
  && rm -rf /var/lib/apt/lists/* /tmp/lazydeck.deb \
+ && find / -xdev -perm /6000 -type f -exec chmod a-s {} + \
  && useradd --create-home --uid 1000 --shell /usr/sbin/nologin lazydeck
 
 USER lazydeck

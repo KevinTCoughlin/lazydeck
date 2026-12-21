@@ -28,8 +28,8 @@ for spec in "amd64:x86_64-unknown-linux-gnu" "arm64:aarch64-unknown-linux-gnu"; 
   arch="${spec%%:*}"
   target="${spec#*:}"
   asset="uv-${target}.tar.gz"
-  curl --fail --location --silent --show-error "${BASE_URL}/${asset}" -o "${tmp}/${asset}"
-  curl --fail --location --silent --show-error "${BASE_URL}/${asset}.sha256" -o "${tmp}/${asset}.sha256"
+  curl --proto '=https' --tlsv1.2 --fail --location --silent --show-error "${BASE_URL}/${asset}" -o "${tmp}/${asset}"
+  curl --proto '=https' --tlsv1.2 --fail --location --silent --show-error "${BASE_URL}/${asset}.sha256" -o "${tmp}/${asset}.sha256"
   verify "${tmp}/${asset}.sha256"
   tar -xzf "${tmp}/${asset}" -C "${tmp}"
   install -d "${OUTPUT_DIR}/${arch}"
@@ -37,9 +37,9 @@ for spec in "amd64:x86_64-unknown-linux-gnu" "arm64:aarch64-unknown-linux-gnu"; 
 done
 
 install -d "${OUTPUT_DIR}/licenses"
-curl --fail --location --silent --show-error \
+curl --proto '=https' --tlsv1.2 --fail --location --silent --show-error \
   "https://raw.githubusercontent.com/astral-sh/uv/${UV_VERSION}/LICENSE-APACHE" \
   -o "${OUTPUT_DIR}/licenses/LICENSE-uv-APACHE"
-curl --fail --location --silent --show-error \
+curl --proto '=https' --tlsv1.2 --fail --location --silent --show-error \
   "https://raw.githubusercontent.com/astral-sh/uv/${UV_VERSION}/LICENSE-MIT" \
   -o "${OUTPUT_DIR}/licenses/LICENSE-uv-MIT"

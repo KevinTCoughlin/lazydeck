@@ -48,7 +48,7 @@ done
 
 if [[ "${version}" == "latest" ]]; then
   version="$(
-    curl --fail --location --silent --show-error \
+    curl --proto '=https' --tlsv1.2 --fail --location --silent --show-error \
       "https://api.github.com/repos/${REPO}/releases/latest" |
       sed -nE 's/.*"tag_name":[[:space:]]*"v?([^"]+)".*/\1/p' |
       head -n 1
@@ -74,6 +74,22 @@ if [[ "${version}" == "nightly" ]]; then
 fi
 readonly release_tag
 readonly base_url="${LAZYDECK_RELEASE_BASE_URL:-https://github.com/${REPO}/releases/download/${release_tag}}"
+curl_args=(--fail --location --silent --show-error)
+case "${base_url}" in
+  https://*)
+    curl_args+=(--proto '=https' --tlsv1.2)
+    ;;
+  file://*|/*)
+    if [[ -z "${LAZYDECK_RELEASE_BASE_URL:-}" ]]; then
+      echo "lazydeck: release base URL must use https://" >&2
+      exit 1
+    fi
+    ;;
+  *)
+    echo "lazydeck: unsupported release base URL scheme: ${base_url}" >&2
+    exit 1
+    ;;
+esac
 tmp="$(mktemp -d)"
 new_binary=""
 new_runtime=""
@@ -104,7 +120,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-curl --fail --location --silent --show-error "${base_url}/checksums.txt" -o "${tmp}/checksums.txt"
+curl "${curl_args[@]}" "${base_url}/checksums.txt" -o "${tmp}/checksums.txt"
 # Pick exactly one archive before downloading it. Nightly snapshots embed
 # their build version in the filename, so the tag alone cannot identify it.
 suffix="_${goos}_${goarch}.tar.gz"
@@ -137,7 +153,7 @@ if [[ -z "$asset" ]]; then
 fi
 
 echo "lazydeck: downloading v${version} for ${goos}/${goarch}"
-curl --fail --location --silent --show-error "${base_url}/${asset}" -o "${tmp}/${asset}"
+curl "${curl_args[@]}" "${base_url}/${asset}" -o "${tmp}/${asset}"
 
 if command -v sha256sum >/dev/null 2>&1; then
   actual="$(sha256sum "${tmp}/${asset}" | awk '{print $1}')"

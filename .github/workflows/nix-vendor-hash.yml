@@ -36,7 +36,8 @@ on:
 
 # Read by default. The update job is the only one, and it opts into the
 # three writes its steps use. A job permissions block replaces this default.
-permissions: read-all
+permissions:
+  contents: read
 
 concurrency:
   group: nix-vendor-hash-${{ github.event.pull_request.number }}

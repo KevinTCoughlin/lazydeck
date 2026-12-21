@@ -314,4 +314,7 @@ jobs:
           load: true
           cache-from: type=gha,scope=${{ matrix.target }}
           cache-to: type=gha,mode=max,scope=${{ matrix.target }}
-      - run: docker run --rm lazydeck-${{ matrix.target }}:test
+      - name: Run container parity check
+        env:
+          TARGET: ${{ matrix.target }}
+        run: docker run --rm "lazydeck-${TARGET}:test"
