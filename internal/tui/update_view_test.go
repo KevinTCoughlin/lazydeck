@@ -661,6 +661,23 @@ func TestWideDeviceNameKeepsRowsAligned(t *testing.T) {
 	}
 }
 
+func TestMainHeaderFitsNarrowTerminal(t *testing.T) {
+	m := newTestModel(t, 2)
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 32, Height: 24})
+	header := m.headerView()
+	if !strings.Contains(header, "lazydeck") || lipgloss.Width(header) > m.width {
+		t.Fatalf("header does not fit in %d columns: %q", m.width, header)
+	}
+	if width := lipgloss.Width(m.View()); width > m.width {
+		t.Errorf("main view is %d columns wide on a %d-column terminal", width, m.width)
+	}
+
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 40, Height: 24})
+	if header := m.headerView(); !strings.Contains(header, "Steam devkit fleet manager") || lipgloss.Width(header) > m.width {
+		t.Errorf("header should keep the subtitle when it fits: %q", header)
+	}
+}
+
 func TestTruncateCountsCells(t *testing.T) {
 	if got := truncate("デバイス名", 4); got != "デバ…" {
 		t.Errorf("truncate to 4 cells = %q, want %q", got, "デバ…")
