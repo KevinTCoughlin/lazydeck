@@ -202,7 +202,7 @@ func checkRegistry(devicesPath string, cfg *Config, override string) (FileReport
 	if sel.RegistryMode != RegistryMerge && sel.RegistryMode != RegistryReplace {
 		sel.RegistryMode = ""
 	}
-	regPath, mode, err := selectRegistry(devicesPath, &sel, {Registry: override})
+	regPath, mode, err := selectRegistry(devicesPath, &sel, LoadOptions{Registry: override})
 	if err != nil {
 		report.Findings = append(report.Findings, Finding{SeverityError, err.Error()})
 		return report, true
@@ -482,7 +482,7 @@ func CheckUserConfig(data []byte, reserved func(string) bool) (*UserConfig, []Fi
 			add(SeverityWarning, "%s has no command", label)
 			continue
 		}
-		if _, err := c.Expand({}); err != nil {
+		if _, err := c.Expand(Device{}); err != nil {
 			if m := templateUnknownField.FindStringSubmatch(err.Error()); m != nil {
 				add(SeverityError, "%s: unknown placeholder {{.%s}}; only {{.Name}}, {{.Machine}} and {{.Login}} exist", label, m[1])
 			} else {

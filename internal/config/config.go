@@ -80,7 +80,7 @@ func DefaultPath() (string, error) {
 // If a shared registry is configured (see LoadWithOptions), it is merged
 // in; Load is LoadWithOptions with no command-line override.
 func Load(path string) (*Config, error) {
-	return LoadWithOptions(path, {})
+	return LoadWithOptions(path, LoadOptions{})
 }
 
 // loadLocal reads only the local devices.toml at path.

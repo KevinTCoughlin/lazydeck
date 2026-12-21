@@ -203,7 +203,7 @@ func TestLoadUserConfigMissingUnwritableStarterIsOptional(t *testing.T) {
 
 func TestCustomCommandExpandInvalidTemplate(t *testing.T) {
 	c := CustomCommand{Key: "p", Name: "bad", Command: "echo {{.Nope"}
-	if _, err := c.Expand({}); err == nil {
+	if _, err := c.Expand(Device{}); err == nil {
 		t.Fatal("expected error for invalid template, got nil")
 	}
 }

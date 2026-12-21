@@ -97,7 +97,7 @@ func FuzzCheckUserConfig(f *testing.F) {
 			if strings.TrimSpace(c.Command) == "" {
 				continue
 			}
-			if _, err := c.Expand({}); err != nil {
+			if _, err := c.Expand(Device{}); err != nil {
 				t.Fatalf("no errors, but %+v does not expand: %v", c, err)
 			}
 		}

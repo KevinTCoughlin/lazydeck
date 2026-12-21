@@ -273,7 +273,7 @@ func TestCheckMissingFilesWritesNothing(t *testing.T) {
 	root := isolateConfigEnv(t)
 	before := snapshotDir(t, root)
 
-	reports, err := Check({})
+	reports, err := Check(CheckOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +311,7 @@ func TestCheckStarterFilesAreClean(t *testing.T) {
 	if _, err := LoadUserConfig(userPath); err != nil {
 		t.Fatal(err)
 	}
-	reports, err := Check({ReservedKey: func(string) bool { return false }})
+	reports, err := Check(CheckOptions{ReservedKey: func(string) bool { return false }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +335,7 @@ func TestCheckSharedRegistry(t *testing.T) {
 
 	t.Run("merge with an override", func(t *testing.T) {
 		writeFile(t, local, "registry = \"team/devices.toml\"\n[[device]]\nname = \"lab-1\"\nmachine = \"127.0.0.1\"\n")
-		reports, err := Check({DevicesPath: local, UserConfigPath: user})
+		reports, err := Check(CheckOptions{DevicesPath: local, UserConfigPath: user})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -349,7 +349,7 @@ func TestCheckSharedRegistry(t *testing.T) {
 
 	t.Run("replace ignores local devices", func(t *testing.T) {
 		writeFile(t, local, "registry = \"team/devices.toml\"\nregistry_mode = \"replace\"\n[[device]]\nname = \"mine\"\nmachine = \"127.0.0.1\"\n")
-		reports, err := Check({DevicesPath: local, UserConfigPath: user})
+		reports, err := Check(CheckOptions{DevicesPath: local, UserConfigPath: user})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -360,7 +360,7 @@ func TestCheckSharedRegistry(t *testing.T) {
 
 	t.Run("missing registry", func(t *testing.T) {
 		writeFile(t, local, "registry = \"team/nope.toml\"\n")
-		reports, err := Check({DevicesPath: local, UserConfigPath: user})
+		reports, err := Check(CheckOptions{DevicesPath: local, UserConfigPath: user})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -373,7 +373,7 @@ func TestCheckSharedRegistry(t *testing.T) {
 		bad := filepath.Join(dir, "bad.toml")
 		writeFile(t, bad, "webhooks = [\"https://x.test/h\"]\n[[device]]\nname = \"a\"\nmachine = \"b\"\n")
 		writeFile(t, local, "")
-		reports, err := Check({DevicesPath: local, UserConfigPath: user, Registry: bad})
+		reports, err := Check(CheckOptions{DevicesPath: local, UserConfigPath: user, Registry: bad})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -386,7 +386,7 @@ func TestCheckSharedRegistry(t *testing.T) {
 		writeFile(t, local, "registry_mode = \"bogus\"\n")
 		t.Setenv(EnvRegistry, shared)
 		t.Setenv(EnvRegistryMode, "sideways")
-		reports, err := Check({DevicesPath: local, UserConfigPath: user})
+		reports, err := Check(CheckOptions{DevicesPath: local, UserConfigPath: user})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -398,7 +398,7 @@ func TestCheckSharedRegistry(t *testing.T) {
 
 	t.Run("registry_mode without a registry", func(t *testing.T) {
 		writeFile(t, local, "registry_mode = \"replace\"\n")
-		reports, err := Check({DevicesPath: local, UserConfigPath: user})
+		reports, err := Check(CheckOptions{DevicesPath: local, UserConfigPath: user})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -412,7 +412,7 @@ func TestCheckSharedRegistry(t *testing.T) {
 
 	t.Run("unparseable devices.toml skips the registry", func(t *testing.T) {
 		writeFile(t, local, "registry = [\n")
-		reports, err := Check({DevicesPath: local, UserConfigPath: user})
+		reports, err := Check(CheckOptions{DevicesPath: local, UserConfigPath: user})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -424,7 +424,7 @@ func TestCheckSharedRegistry(t *testing.T) {
 
 func TestCheckNamedFileMustExist(t *testing.T) {
 	root := isolateConfigEnv(t)
-	reports, err := Check({
+	reports, err := Check(CheckOptions{
 		DevicesPath:    filepath.Join(root, "nope.toml"),
 		UserConfigPath: filepath.Join(root, "nope.yml"),
 	})
@@ -447,7 +447,7 @@ func TestCheckUnreadableAndOversizeFiles(t *testing.T) {
 	}
 	big := filepath.Join(dir, "config.yml")
 	writeFile(t, big, strings.Repeat("#", maxCheckFileSize+1))
-	reports, err := Check({DevicesPath: asDir, UserConfigPath: big})
+	reports, err := Check(CheckOptions{DevicesPath: asDir, UserConfigPath: big})
 	if err != nil {
 		t.Fatal(err)
 	}
