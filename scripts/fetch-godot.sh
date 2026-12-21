@@ -34,7 +34,7 @@ if [[ "${EDITOR_ONLY}" != "1" ]]; then
   assets+=("${templates_tpz}")
 fi
 for asset in "${assets[@]}"; do
-  curl --fail --location --silent --show-error \
+  curl --proto '=https' --tlsv1.2 --fail --location --silent --show-error \
     --output "${tmp}/${asset}" "${BASE_URL}/${asset}"
 done
 

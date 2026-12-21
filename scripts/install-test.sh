@@ -15,7 +15,13 @@ export PATH="$work/bin:$PATH"
 cat > "$work/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 set -eu
-while [[ $1 == --* ]]; do shift; done
+while [[ $1 == --* ]]; do
+  if [[ $1 == --proto ]]; then
+    shift 2
+  else
+    shift
+  fi
+done
 if [[ $1 == https://api.github.com/* ]]; then
   printf '{"tag_name":"v1.2.3"}\n'
   exit

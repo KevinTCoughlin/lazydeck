@@ -30,7 +30,9 @@ RUN apt-get update \
         rsync=3.2.7-1+deb12u6 \
         shellcheck=0.9.0-1 \
         unzip=6.0-28 \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && find / -xdev -perm /6000 -type f -exec chmod a-s {} + \
+    && useradd --create-home --uid 1000 --shell /usr/sbin/nologin ci
 
 WORKDIR /workspace
 
@@ -40,20 +42,24 @@ RUN go mod download
 COPY python/pyproject.toml python/uv.lock ./python/
 RUN uv sync --project python --frozen --no-install-project
 
-COPY . .
+COPY --chown=ci:ci . .
+RUN chown -R ci:ci /go /workspace
 
 # --- ci: the same checks `just check` runs locally, in a clean, ---------
 # --- reproducible environment (CI's "container" job / just container-check)
 FROM toolchain AS ci
+USER ci
 CMD ["bash", "scripts/ci.sh"]
 
 # --- godot-integration: adds a pinned Godot + export templates, runs -----
 # --- the Godot plugin's integration test against a fixture server -------
 FROM toolchain AS godot-integration
 
-RUN bash scripts/fetch-godot.sh /usr/local/godot \
-    && ln -s /usr/local/godot/godot /usr/local/bin/godot
+RUN XDG_DATA_HOME=/home/ci/.local/share bash scripts/fetch-godot.sh /usr/local/godot \
+    && ln -s /usr/local/godot/godot /usr/local/bin/godot \
+    && chown -R ci:ci /home/ci/.local
 
+USER ci
 RUN go build -o lazydeck ./cmd/lazydeck
 
 CMD ["bash", "scripts/godot-integration-test.sh"]
