@@ -752,6 +752,35 @@ func TestActivityLogIsBounded(t *testing.T) {
 	}
 }
 
+func TestWizardDiscoveryStatusFitsNarrowTerminal(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		result *discoverResultMsg
+		want   string
+		hint   string
+	}{
+		{name: "loading", want: "discovering devkits", hint: "esc cancel"},
+		{name: "empty", result: &discoverResultMsg{forWizard: true}, want: "pairing is enabled.", hint: "esc back"},
+		{name: "error", result: &discoverResultMsg{forWizard: true, err: errors.New("discovery could not complete before the timeout")}, want: "timeout", hint: "esc back"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := pressLayoutKey(newLayoutModel(40, 16, "deck"), "a")
+			if tc.result != nil {
+				m, _ = update(t, m, *tc.result)
+			}
+			view := m.View()
+			if width := lipgloss.Width(view); width > m.width {
+				t.Errorf("wizard width %d exceeds terminal width %d", width, m.width)
+			}
+			for _, want := range []string{tc.want, tc.hint} {
+				if !strings.Contains(view, want) {
+					t.Errorf("wizard missing %q in %q", want, view)
+				}
+			}
+		})
+	}
+}
+
 func TestWizardFitsNarrowTerminal(t *testing.T) {
 	m := pressLayoutKey(newLayoutModel(40, 16, "deck"), "a")
 	m, _ = update(t, m, discoverResultMsg{forWizard: true, found: []client.DiscoveredDevice{{Name: "kit", Address: "192.0.2.1"}}})
