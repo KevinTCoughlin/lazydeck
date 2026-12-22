@@ -589,5 +589,75 @@ class SimpleSSHDrainTests(unittest.TestCase):
         self.assertEqual(exit_status, 0)
 
 
+class ServiceListenerUpdateInfoTests(unittest.TestCase):
+    """update_service_info must read the cached devkits dict under _lock and
+    select a usable 4-byte IPv4 address via _ipv4_address() rather than
+    crashing with OSError on truncated address records."""
+
+    def setUp(self):
+        dk.g_zeroconf_listener = None
+
+    def tearDown(self):
+        dk.g_zeroconf_listener = None
+
+    def test_update_service_info_skips_truncated_address_and_picks_ipv4(self):
+        listener = dk.ServiceListener(mock.Mock())
+        with listener._lock:
+            listener.devkits["deck"] = SimpleNamespace(
+                addresses=[b"\x0a\x00", socket.inet_aton("10.0.0.5")],
+                properties={},
+            )
+        machine = dk.Machine("deck")
+        listener.update_service_info(machine)
+        self.assertEqual(machine.address, "10.0.0.5")
+
+    def test_update_service_info_raises_not_found_when_no_valid_ipv4(self):
+        listener = dk.ServiceListener(mock.Mock())
+        with listener._lock:
+            listener.devkits["deck"] = SimpleNamespace(
+                addresses=[b"\x0a\x00"],
+                properties={},
+            )
+        machine = dk.Machine("deck")
+        with self.assertRaises(dk.MachineNotFoundError):
+            listener.update_service_info(machine)
+
+    def test_update_service_info_survives_concurrent_cache_mutation(self):
+        zc = mock.Mock()
+        zc.get_service_info.return_value = SimpleNamespace(
+            addresses=[socket.inet_aton("10.0.0.5")],
+            properties={},
+        )
+        listener = dk.ServiceListener(zc)
+        cached = SimpleNamespace(
+            addresses=[socket.inet_aton("10.0.0.5")],
+            properties={},
+        )
+        stop = threading.Event()
+        errors = []
+
+        def mutate():
+            try:
+                while not stop.is_set():
+                    with listener._lock:
+                        listener.devkits["deck"] = cached
+                    with listener._lock:
+                        listener.devkits.pop("deck", None)
+            except Exception as exc:  # pragma: no cover - failure path
+                errors.append(exc)
+
+        t = threading.Thread(target=mutate)
+        t.start()
+        try:
+            for _ in range(2000):
+                machine = dk.Machine("deck")
+                listener.update_service_info(machine)
+                self.assertEqual(machine.address, "10.0.0.5")
+        finally:
+            stop.set()
+            t.join()
+        self.assertEqual(errors, [])
+
+
 if __name__ == "__main__":
     unittest.main()
