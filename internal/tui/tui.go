@@ -1600,8 +1600,13 @@ func (m Model) devicePanel(width, height int) string {
 		} else if strings.HasPrefix(state, "unknown") {
 			symbol = "[?]"
 		}
-		// Padded by cells, as %-*s would pad by runes.
-		name := truncate(device.dev.Name, nameWidth)
+		// Padded by cells, as %-*s would pad by runes. Reserve the last cell
+		// for truncate's ellipsis so truncated names keep the status badge
+		// aligned with non-truncated rows.
+		name := clean(device.dev.Name)
+		if lipgloss.Width(name) > nameWidth {
+			name = truncate(name, nameWidth-1)
+		}
 		name += strings.Repeat(" ", max(0, nameWidth-lipgloss.Width(name)))
 		line := fmt.Sprintf("%s%s%s %s", cursor, mark, name, stateStyle.Render(symbol))
 		lines = append(lines, style.Render(line))
