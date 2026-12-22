@@ -851,3 +851,31 @@ func TestDeleteFooterFitsNarrowTerminal(t *testing.T) {
 		t.Errorf("delete footer at %d columns = %q", m.width, footer)
 	}
 }
+
+func TestDevicePanelAlignsStatusColumnForTruncatedNames(t *testing.T) {
+	m := newTestModelNamed(t,
+		"deck",
+		strings.Repeat("a", 40),
+		strings.Repeat("宽", 20),
+	)
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 120, Height: 24})
+	panel := m.devicePanel(30, 10)
+
+	var badgeCols []int
+	for _, line := range strings.Split(panel, "\n") {
+		idx := strings.Index(line, "[?]")
+		if idx < 0 {
+			continue
+		}
+		badgeCols = append(badgeCols, lipgloss.Width(line[:idx]))
+	}
+	if len(badgeCols) != 3 {
+		t.Fatalf("expected 3 device rows with status badges, got %d:\n%s", len(badgeCols), panel)
+	}
+	for i := 1; i < len(badgeCols); i++ {
+		if badgeCols[i] != badgeCols[0] {
+			t.Errorf("row %d status badge starts at cell %d, want %d (matching short name row):\n%s",
+				i, badgeCols[i], badgeCols[0], panel)
+		}
+	}
+}
