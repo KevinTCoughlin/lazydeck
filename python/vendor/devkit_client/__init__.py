@@ -541,9 +541,9 @@ class ServiceListener:
     # either use cached data, or query as needed, but rely on the same zeroconf context as the listening service for consistency
     def update_service_info(self, machine):
         instance_name = machine.name + '.' + STEAM_DEVKIT_TYPE
-        info = None
-        if machine.name in self.devkits:
-            info = self.devkits[machine.name]
+        with self._lock:
+            info = self.devkits.get(machine.name)
+        if info is not None:
             logger.debug(f'zeroconf service info for {machine.name} is in cache.')
         else:
             get_service_delay = time.perf_counter()
@@ -559,12 +559,13 @@ class ServiceListener:
             )
 
         logger.debug("Machine found")
-        if len(info.addresses) <= 0:
+        address = _ipv4_address(info)
+        if address is None:
             raise MachineNotFoundError(
                 f'DNS-SD instance {machine.name} did not publish an IP address yet. {info!r}',
                 name=machine.name
             )
-        machine.address = socket.inet_ntoa(info.addresses[0])
+        machine.address = address
         logger.info("Machine IP: %s", machine.address)
 
         if info.properties:
