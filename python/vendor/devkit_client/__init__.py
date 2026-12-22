@@ -889,6 +889,9 @@ class DevkitClient(object):
 
         if not os.path.isdir(localdir):
             raise Exception(f'Source directory does not exist: {localdir}')
+        if user is None:
+            raise ValueError('refusing empty devkit login for rsync transfer')
+        check_login(user)
         if sys.platform == 'win32':
             localdir = self.native_to_cygwin_path(localdir)
 
@@ -933,7 +936,7 @@ class DevkitClient(object):
         ]
         if not upload:
             upload_cmd.reverse()
-        cmd += upload_cmd
+        cmd += ['--'] + upload_cmd
         logger.info(shlex.join(cmd))
         self.rsync_process = subprocess.Popen(
             cmd,
@@ -1342,6 +1345,9 @@ def new_or_ensure_game(args):
     json_output = json.loads(out_text)
 
     user = json_output['user']
+    if user is None:
+        raise ValueError('refusing empty devkit login from steamos-prepare-upload')
+    check_login(user)
     destdir = json_output['directory']
 
     logger.info("Performing rsync of files")
