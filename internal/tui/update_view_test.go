@@ -517,6 +517,22 @@ func TestDetailPanelShowsErrorAndBatch(t *testing.T) {
 	}
 }
 
+func TestDetailPanelHidesBatchCountWhenSelectedDevicesAreFilteredOut(t *testing.T) {
+	m := newTestModelNamed(t, "alpha", "beta")
+	m.selected[0] = true // alpha is selected, beta is not
+	m.filterQuery = "beta"
+	m.cursor = 0
+
+	if p := m.detailPanel(60, 20); strings.Contains(p, "selected for batch actions") {
+		t.Errorf("detail panel claimed batch selection when all selected devices are hidden by filter:\n%s", p)
+	}
+
+	m.selected[1] = true // now beta is also selected and visible
+	if p := m.detailPanel(60, 20); !strings.Contains(p, "1 device(s) selected for batch actions") {
+		t.Errorf("detail panel should count only visible selected devices:\n%s", p)
+	}
+}
+
 func TestRenderStateStyles(t *testing.T) {
 	m := newTestModel(t, 0)
 	cases := []struct {

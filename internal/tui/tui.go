@@ -1013,20 +1013,26 @@ func fuzzyMatch(query, target string) bool {
 	return qi == len(q)
 }
 
-// targetIndices returns visible multi-selected device indices, or just the
-// cursor's device if no visible device is selected. Filtering must never
-// leave an invisible device as the target of a destructive action.
-func (m Model) targetIndices() []int {
+// visibleSelectedIndices returns the multi-selected device indices that pass
+// the current filter, in display order.
+func (m Model) visibleSelectedIndices() []int {
 	idx := make([]int, 0, len(m.selected))
 	for _, i := range m.visibleIndices() {
 		if m.selected[i] {
 			idx = append(idx, i)
 		}
 	}
-	if len(idx) == 0 {
-		return []int{m.selectedDeviceIndex()}
-	}
 	return idx
+}
+
+// targetIndices returns visible multi-selected device indices, or just the
+// cursor's device if no visible device is selected. Filtering must never
+// leave an invisible device as the target of a destructive action.
+func (m Model) targetIndices() []int {
+	if idx := m.visibleSelectedIndices(); len(idx) > 0 {
+		return idx
+	}
+	return []int{m.selectedDeviceIndex()}
 }
 
 func (m Model) anyDeviceBusy() bool {
@@ -1640,8 +1646,8 @@ func (m Model) detailPanel(width, height int) string {
 	if device.lastErr != nil {
 		lines = append(lines, dimStyle.Render("Error")+"    "+errStyle.Render(truncate(device.lastErr.Error(), valueWidth)))
 	}
-	if len(m.selected) > 0 {
-		lines = append(lines, "", dimStyle.Render(truncate(fmt.Sprintf("%d device(s) selected for batch actions", len(m.targetIndices())), width-3)))
+	if n := len(m.visibleSelectedIndices()); n > 0 {
+		lines = append(lines, "", dimStyle.Render(truncate(fmt.Sprintf("%d device(s) selected for batch actions", n), width-3)))
 	}
 	return renderPanel("DETAIL", strings.Join(lines, "\n"), width, height)
 }
