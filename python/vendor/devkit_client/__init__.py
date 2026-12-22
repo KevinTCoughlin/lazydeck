@@ -678,6 +678,16 @@ def devkit_known_hosts_path():
     return os.path.join(appdirs.user_config_dir('steamos-devkit'), 'known_hosts')
 
 
+def _ssh_config_path(path):
+    """Quote a file path for an ssh -o option (e.g. UserKnownHostsFile).
+
+    OpenSSH parses -o Key=value like an ssh_config line: it splits values on
+    whitespace, interprets quotes and backslash escapes, and expands %-tokens.
+    Matches internal/tui/tui.go's sshConfigPath. (Added by lazydeck.)"""
+    escaped = path.replace('\\', '\\\\').replace('"', '\\"').replace('%', '%%')
+    return f'"{escaped}"'
+
+
 def ssh_strict_host_keys():
     """Whether to hard-refuse a changed devkit host key (opt-in pinning).
 
@@ -793,10 +803,11 @@ class DevkitClient(object):
         ]
         cmd += [
             '-o', f'StrictHostKeyChecking={strict}',
-            '-o', f'UserKnownHostsFile={devkit_known_hosts_path()}',
+            '-o', f'UserKnownHostsFile={_ssh_config_path(devkit_known_hosts_path())}',
             '-o', 'IdentitiesOnly=yes',
             '-t',
             '-i', self.keypath,
+            '--',
             '{}@{}'.format(username, ipaddress),
         ]
         return cmd
@@ -896,12 +907,12 @@ class DevkitClient(object):
             localdir = self.native_to_cygwin_path(localdir)
 
         if self.ssh_known_hosts:
-            # we double shell escape here, which will be a no-op in most cases,
-            # but in pathological setups (Windows with spaces in the path),
-            # a single quote escaping is apparently not enough, presumably because the rsh gets funnelled through another shell:
-            # https://github.com/PowerShell/Win32-OpenSSH/issues/1784
-            # ^ if this bug gets fixed, will this regress?
-            ssh_known_hosts = f'-o UserKnownHostsFile={shlex.quote(shlex.quote(self.ssh_known_hosts))}'
+            # lazydeck: quote and escape for ssh_config (spaces, quotes,
+            # backslashes, and % tokens), then shell-quote the option value
+            # for rsync -e parsing.
+            ssh_known_hosts = (
+                f'-o {shlex.quote("UserKnownHostsFile=" + _ssh_config_path(self.ssh_known_hosts))}'
+            )
         else:
             ssh_known_hosts = ''
 
