@@ -739,5 +739,93 @@ class ServiceListenerUpdateInfoTests(unittest.TestCase):
         self.assertEqual(errors, [])
 
 
+class SshKnownHostsConfigQuotingTests(unittest.TestCase):
+    """UserKnownHostsFile is parsed by ssh like an ssh_config line: it splits
+    on whitespace, interprets quotes/backslashes, and expands % tokens. Both
+    rsync_transfer (-e rsh) and remote_shell_command must quote and escape
+    the path so OpenSSH reads it as one literal file."""
+
+    PATHS = (
+        "/Users/user/Library/Application  Support/steamos-devkit/known_hosts",
+        "/tmp/50%/%d/known_hosts",
+        '/tmp/it\'s "quoted"\\back\\slash/known_hosts',
+        "/tmp/#hash/known_hosts",
+    )
+
+    def _resolve_with_real_ssh(self, real_ssh, ssh_args):
+        import subprocess
+
+        proc = subprocess.run(
+            [real_ssh, "-G", "-F", "/dev/null", *ssh_args],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, f"ssh -G failed for {ssh_args!r}: {proc.stderr}")
+        for line in proc.stdout.splitlines():
+            if line.startswith("userknownhostsfile "):
+                return line[len("userknownhostsfile ") :]
+        self.fail(f"ssh -G output missing userknownhostsfile:\n{proc.stdout}")
+
+    def test_rsync_transfer_preserves_known_hosts_path_through_real_rsync_and_ssh(self):
+        import shutil
+        import subprocess
+
+        real_ssh, rsync = shutil.which("ssh"), shutil.which("rsync")
+        if not real_ssh or not rsync:
+            self.skipTest("needs ssh and rsync")
+
+        for known_hosts in self.PATHS:
+            with self.subTest(known_hosts=known_hosts), tempfile.TemporaryDirectory() as tmp:
+                args_file = os.path.join(tmp, "ssh_args.bin")
+                wrapper = os.path.join(tmp, "ssh_wrap.sh")
+                with open(wrapper, "w") as f:
+                    f.write(
+                        "#!/bin/sh\n"
+                        f'printf "%s\\0" "$@" > {shlex.quote(args_file)}\n'
+                        "exit 1\n"
+                    )
+                os.chmod(wrapper, 0o755)
+
+                src = os.path.join(tmp, "build")
+                os.mkdir(src)
+                client = dk.DevkitClient()
+                client.ssh = wrapper
+                client.rsync = rsync
+                client.keypath = os.path.join(tmp, "devkit_rsa")
+                client.ssh_known_hosts = known_hosts
+
+                with self.assertRaises(subprocess.CalledProcessError):
+                    client.rsync_transfer(src, "deck", "192.0.2.10", "/home/deck/x")
+
+                with open(args_file, "rb") as f:
+                    argv = [a.decode("utf-8") for a in f.read().split(b"\0")[:-1]]
+                opt_idx = argv.index("-o")
+                got = self._resolve_with_real_ssh(
+                    real_ssh, ["-o", argv[opt_idx + 1], "deck@192.0.2.10"]
+                )
+                self.assertEqual(got, known_hosts)
+
+    def test_remote_shell_command_preserves_known_hosts_path_and_separates_destination(self):
+        import shutil
+
+        real_ssh = shutil.which("ssh")
+        if not real_ssh:
+            self.skipTest("needs ssh")
+
+        client = dk.DevkitClient()
+        client.keypath = "/nonexistent/devkit_rsa"
+        for known_hosts in self.PATHS:
+            with (
+                self.subTest(known_hosts=known_hosts),
+                mock.patch.object(dk, "devkit_known_hosts_path", return_value=known_hosts),
+            ):
+                cmd = client.remote_shell_command("deck", "192.0.2.10")
+                got = self._resolve_with_real_ssh(real_ssh, cmd[1:])
+                self.assertEqual(got, known_hosts)
+                self.assertIn("--", cmd)
+                self.assertEqual(cmd[cmd.index("--") + 1], "deck@192.0.2.10")
+
+
 if __name__ == "__main__":
     unittest.main()
