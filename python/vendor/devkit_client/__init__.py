@@ -1101,8 +1101,8 @@ def resolve_machine(name, devkit1=(), login=None, need_login=True,
                 logger.warning('%s; assuming resolvable address instead', e)
 
     # If necessary, ask the server which user to log in as
-    if ((machine.login is None or not machine.devkit1) and
-            (need_login or need_devkit1)):
+    if ((need_login and machine.login is None) or
+            (need_devkit1 and not machine.devkit1)):
         logger.debug('Requesting /properties.json')
         request = urllib.request.Request(f'http://{machine.address}:{machine.http_port}/properties.json')
         try:
@@ -1530,6 +1530,7 @@ def sync_logs(args):
 
     machine = resolve_machine(
         args.machine, login=getattr(args, 'login', None),
+        need_devkit1=False,
         name_type=args.machine_name_type,
         http_port=getattr(args, 'http_port', DEFAULT_DEVKIT_SERVICE_HTTP),
     )

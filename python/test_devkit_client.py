@@ -327,6 +327,68 @@ class DevkitServiceAnswerTests(unittest.TestCase):
         self.assertEqual(self.resolve(answer, login="builder").login, "builder")
         self.assertEqual(self.resolve(answer).login, "deck")
 
+    def test_configured_login_skips_http_probe_when_devkit1_not_needed(self):
+        requested = []
+
+        def answer(path):
+            requested.append(path)
+            return http_reply(b'{"login": "deck", "devkit1": "devkit-1"}')
+
+        service = FakeDevkitService(answer)
+        self.addCleanup(service.close)
+        with mock.patch.object(dk, "REQUEST_TIMEOUT", 0.5):
+            machine = dk.resolve_machine(
+                "127.0.0.1",
+                login="builder",
+                need_login=True,
+                need_devkit1=False,
+                http_port=service.port,
+            )
+            self.assertEqual(machine.login, "builder")
+            self.assertEqual(requested, [])
+
+            # When devkit1 IS required, /properties.json is still queried while
+            # preserving the configured login override.
+            machine_with_devkit1 = dk.resolve_machine(
+                "127.0.0.1",
+                login="builder",
+                need_login=True,
+                need_devkit1=True,
+                http_port=service.port,
+            )
+            self.assertEqual(machine_with_devkit1.login, "builder")
+            self.assertEqual(machine_with_devkit1.devkit1, ("devkit-1",))
+            self.assertEqual(requested, ["/properties.json"])
+
+    def test_sync_logs_with_configured_login_skips_http_probe(self):
+        requested = []
+
+        def answer(path):
+            requested.append(path)
+            return http_reply(b'{"login": "deck"}')
+
+        service = FakeDevkitService(answer)
+        self.addCleanup(service.close)
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_client = mock.Mock()
+            args = SimpleNamespace(
+                machine="127.0.0.1",
+                login="builder",
+                machine_name_type=dk.MachineNameType.ADDRESS,
+                http_port=service.port,
+                local_folder=tmp,
+            )
+            with (
+                mock.patch.object(dk, "REQUEST_TIMEOUT", 0.5),
+                mock.patch.object(dk, "DevkitClient", return_value=fake_client),
+            ):
+                dk.sync_logs(args)
+
+        self.assertEqual(requested, [])
+        self.assertEqual(fake_client.rsync_transfer.call_count, 2)
+        for call in fake_client.rsync_transfer.call_args_list:
+            self.assertEqual(call.args[1], "builder")
+
     def test_malformed_properties_fall_back_to_login_name(self):
         for body in (
             b"<html>not a devkit</html>",
