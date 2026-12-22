@@ -1674,9 +1674,31 @@ def _simple_ssh(ssh, cmd, silent=False, check_status=False):
     if not silent:
         logger.info(cmd)
     _, stdout, stderr = ssh.exec_command(cmd)
+    # lazydeck: drain stdout and stderr concurrently before waiting for
+    # recv_exit_status(). Calling recv_exit_status() first deadlocks whenever
+    # a remote command fills Paramiko's SSH channel window (2 MiB) on stdout
+    # or stderr, because the remote process cannot exit until the client
+    # drains the window.
+    err_chunks = []
+    err_exc = []
+
+    def _read_stderr():
+        try:
+            err_chunks.append(stderr.read())
+        except BaseException as exc:
+            err_exc.append(exc)
+
+    err_thread = threading.Thread(target=_read_stderr, daemon=True)
+    err_thread.start()
+    try:
+        out_bytes = stdout.read()
+    finally:
+        err_thread.join()
+    if err_exc:
+        raise err_exc[0]
     exit_status = stdout.channel.recv_exit_status()
-    out_text = stdout.read().decode('UTF-8', 'replace')
-    err_text = stderr.read().decode('UTF-8', 'replace')
+    out_text = out_bytes.decode('UTF-8', 'replace')
+    err_text = (err_chunks[0] if err_chunks else b'').decode('UTF-8', 'replace')
     if not silent or (check_status and exit_status != 0):
         if len(out_text) > 0:
             logger.info(out_text)

@@ -531,5 +531,63 @@ class DevkitKeyPermissionsTests(unittest.TestCase):
                 self.assertIn(key1.get_base64(), f.read())
 
 
+class SimpleSSHDrainTests(unittest.TestCase):
+    """_simple_ssh must drain stdout and stderr concurrently before calling
+    recv_exit_status(), matching ssh_command(), so a command whose output
+    exceeds Paramiko's SSH channel window cannot deadlock."""
+
+    def test_simple_ssh_drains_stdout_and_stderr_before_recv_exit_status(self):
+        stdout_drained = threading.Event()
+        stderr_drained = threading.Event()
+        both_reading = threading.Event()
+        reading_count = 0
+        count_lock = threading.Lock()
+
+        def mark_reading():
+            nonlocal reading_count
+            with count_lock:
+                reading_count += 1
+                if reading_count == 2:
+                    both_reading.set()
+
+        class BlockingChannel:
+            def recv_exit_status(self):
+                # In Paramiko, when the remote command fills the channel
+                # window, it cannot exit until both stdout and stderr are
+                # drained. Failing fast here turns that deadlock into a
+                # deterministic test failure.
+                if not (stdout_drained.wait(timeout=0.5) and stderr_drained.wait(timeout=0.5)):
+                    raise TimeoutError("deadlock: recv_exit_status called before streams drained")
+                return 0
+
+        class FakeStream:
+            def __init__(self, payload: bytes, drained: threading.Event):
+                self.channel = BlockingChannel()
+                self._payload = payload
+                self._drained = drained
+
+            def read(self):
+                mark_reading()
+                # Verify both streams are drained concurrently (a sequential
+                # stdout.read() then stderr.read() deadlocks if stderr fills
+                # the channel window first).
+                if not both_reading.wait(timeout=0.5):
+                    raise TimeoutError("deadlock: stdout and stderr were not drained concurrently")
+                self._drained.set()
+                return self._payload
+
+        fake_ssh = mock.Mock()
+        fake_ssh.exec_command.return_value = (
+            None,
+            FakeStream(b"out-payload", stdout_drained),
+            FakeStream(b"err-payload", stderr_drained),
+        )
+
+        out_text, err_text, exit_status = dk._simple_ssh(fake_ssh, "echo hi", silent=True)
+        self.assertEqual(out_text, "out-payload")
+        self.assertEqual(err_text, "err-payload")
+        self.assertEqual(exit_status, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
