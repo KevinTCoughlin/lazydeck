@@ -443,12 +443,15 @@ const maxRequestBodyBytes = 1 << 20 // 1 MiB
 // trailing non-whitespace data — so a request can't be accepted on the
 // strength of a valid-looking prefix while carrying unexamined extra data.
 func decodeJSONBody(w http.ResponseWriter, r *http.Request, v any) error {
-	if r.ContentLength == 0 {
+	if r.Body == nil || r.ContentLength == 0 {
 		return nil
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
 	dec := json.NewDecoder(r.Body)
 	if err := dec.Decode(v); err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
 		return fmt.Errorf("decoding request body: %w", err)
 	}
 	// Decoder.More is false before a closing '}' or ']', so it would let
