@@ -2046,9 +2046,14 @@ def delete_title(args):
         cmd += ['--delete-all-titles']
     if args.reset_steam_client:
         cmd += ['--reset-steam-client']
-    (out_text, _, exit_status) = _simple_ssh(ssh, ' '.join(cmd))
+    (out_text, err_text, exit_status) = _simple_ssh(ssh, ' '.join(cmd))
     if exit_status != 0:
-        raise Exception(out_text)
+        detail = out_text.strip()
+        if not detail:
+            lines = [line.strip() for line in err_text.splitlines() if line.strip()]
+            detail = lines[-1][:300] if lines else 'no error output'
+            raise Exception(f'remote command failed on the device (exit status {exit_status}): {detail}')
+        raise Exception(detail)
     return out_text
 
 def simple_command(devkit, cmd):

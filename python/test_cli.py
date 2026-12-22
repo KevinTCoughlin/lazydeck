@@ -93,6 +93,44 @@ class DeleteTests(unittest.TestCase):
         self.assertFalse(namespace.delete_all)
         self.assertFalse(namespace.reset_steam_client)
 
+    def test_delete_failure_on_stderr_reports_error_message(self):
+        """When steamos-delete exits non-zero and writes its error to stderr
+        (leaving stdout empty), delete_title must surface the stderr detail
+        rather than raising Exception('') which produces an empty error string
+        in cli.py's JSON envelope."""
+        err_msg = "python3: can't open file 'steamos-delete': No such file or directory\n"
+        with (
+            mock.patch.object(cli.dk, "_open_ssh_for_args", return_value=mock.Mock()),
+            mock.patch.object(
+                cli.dk,
+                "_simple_ssh",
+                return_value=("", err_msg, 2),
+            ),
+            contextlib.redirect_stdout(io.StringIO()) as output,
+        ):
+            code = cli.main(["delete", "--machine", "steamdeck.local", "--name", "GridLock"])
+
+        self.assertEqual(code, 1)
+        payload = json.loads(output.getvalue())
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["error_kind"], "script-error")
+        self.assertIn("No such file or directory", payload["error"])
+        self.assertIn("exit status 2", payload["error"])
+
+    def test_delete_failure_with_empty_output_reports_exit_status(self):
+        with (
+            mock.patch.object(cli.dk, "_open_ssh_for_args", return_value=mock.Mock()),
+            mock.patch.object(cli.dk, "_simple_ssh", return_value=("", "", 1)),
+            contextlib.redirect_stdout(io.StringIO()) as output,
+        ):
+            code = cli.main(["delete", "--machine", "steamdeck.local", "--name", "GridLock"])
+
+        self.assertEqual(code, 1)
+        payload = json.loads(output.getvalue())
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["error_kind"], "script-error")
+        self.assertIn("exit status 1", payload["error"])
+
 
 class ConnectionInfoTests(unittest.TestCase):
     def test_connection_info_exposes_dedicated_host_key_policy(self):
