@@ -809,3 +809,12 @@ func TestWizardFitsNarrowTerminal(t *testing.T) {
 		t.Fatal("missing cancel hint")
 	}
 }
+
+func TestDeleteFooterFitsNarrowTerminal(t *testing.T) {
+	m := typeAndEnter(t, sendKey(newTestModel(t, 1), "x"), "Game_1")
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 32, Height: 24})
+	footer := m.footerView()
+	if lipgloss.Width(footer) > m.width || !strings.Contains(strings.Join(strings.Fields(footer), " "), "Delete Game_1 from 1 device(s)? This cannot be undone.") {
+		t.Errorf("delete footer at %d columns = %q", m.width, footer)
+	}
+}

@@ -1507,8 +1507,16 @@ func (m Model) footerView() string {
 	if m.step == promptDeleteConfirm {
 		// The game name is shortened, never the warning after it.
 		rest := fmt.Sprintf(" from %d device(s)? This cannot be undone.", len(m.promptIndices))
-		name := truncate(m.pendingName, max(1, m.viewWidth()-lipgloss.Width("Delete "+rest)-1))
-		return promptStyle.Render(truncate("Delete "+name+rest, m.viewWidth()-1)) + "\n" + helpStyle.Render("y confirm · any other key cancels")
+		width := m.viewWidth()
+		nameWidth := width - lipgloss.Width("Delete "+rest)
+		if nameWidth < 2 {
+			// Give the name its own row with "Delete" and wrap the warning.
+			nameWidth = width - lipgloss.Width("Delete ")
+		}
+		name := truncate(m.pendingName, max(1, nameWidth-1))
+		prompt := ansi.Wrap("Delete "+name+rest, width, "")
+		help := ansi.Wrap("y confirm · any other key cancels", width, "")
+		return promptStyle.Render(prompt) + "\n" + helpStyle.Render(help)
 	}
 	if m.step != promptNone {
 		label := m.input.Placeholder
