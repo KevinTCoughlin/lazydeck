@@ -159,7 +159,11 @@ func (s *Server) routeWith(scope apikey.Scope, action string, mutating, perDevic
 		deny := func(reason, message string) {
 			e := p.auditEntry()
 			e.Action = action
-			e.Device = r.PathValue("id")
+			if perDevice {
+				e.Device = r.PathValue("id")
+			} else if id := r.PathValue("id"); id != "" {
+				e.JobID = id
+			}
 			e.Result = audit.ResultDenied
 			e.Status = http.StatusForbidden
 			e.ErrorKind = "forbidden"
@@ -184,7 +188,7 @@ func (s *Server) routeWith(scope apikey.Scope, action string, mutating, perDevic
 		e := p.auditEntry()
 		e.Action = action
 		e.RemoteAddr = r.RemoteAddr
-		if action != "jobs.cancel" {
+		if perDevice {
 			e.Device = r.PathValue("id")
 		}
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
