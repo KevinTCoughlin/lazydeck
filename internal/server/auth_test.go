@@ -266,3 +266,38 @@ func TestAPIKeysDisabledWithoutStore(t *testing.T) {
 		t.Fatalf("key with no store = %d, want 401", resp.StatusCode)
 	}
 }
+
+func TestDeniedJobRouteAuditsJobIDNotDevice(t *testing.T) {
+	f := newAuthFixture(t, &fakeClient{})
+	// Key has only discover scope: lacks read (GET /v1/jobs/{id} and
+	// /v1/jobs/{id}/events) and jobs:cancel (DELETE /v1/jobs/{id}).
+	token, key := f.key(t, "discover-only", apikey.ScopeDiscover)
+
+	cases := []struct {
+		method string
+		path   string
+		action string
+		jobID  string
+	}{
+		{http.MethodGet, "/v1/jobs/job_read_1", "jobs.get", "job_read_1"},
+		{http.MethodGet, "/v1/jobs/job_events_2/events", "jobs.events", "job_events_2"},
+		{http.MethodDelete, "/v1/jobs/job_cancel_3", "jobs.cancel", "job_cancel_3"},
+	}
+
+	for _, tc := range cases {
+		resp := doRequest(t, f.ts, tc.method, tc.path, nil, token)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("%s %s = %d, want 403", tc.method, tc.path, resp.StatusCode)
+		}
+
+		e, ok := findEntry(f.log.entries(t), tc.action, audit.ResultDenied)
+		if !ok {
+			t.Fatalf("no denied %s entry; log:\n%s", tc.action, f.log.String())
+		}
+		if e.ActorID != key.ID || e.JobID != tc.jobID || e.Device != "" {
+			t.Errorf("%s denied audit = {actor_id:%q job_id:%q device:%q}, want {actor_id:%q job_id:%q device:\"\"}",
+				tc.action, e.ActorID, e.JobID, e.Device, key.ID, tc.jobID)
+		}
+	}
+}
