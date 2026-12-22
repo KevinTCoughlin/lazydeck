@@ -66,23 +66,75 @@ func runMain(t *testing.T, args ...string) string {
 	return captureStdout(t, main)
 }
 
-func TestHasFlag(t *testing.T) {
+func TestRunVersionCommandArguments(t *testing.T) {
+	oldV := version
+	t.Cleanup(func() { version = oldV })
+	version = "7.7.7"
+
+	var stdout, stderr bytes.Buffer
+	if err := runVersionCommand(nil, &stdout, &stderr); err != nil {
+		t.Fatalf("runVersionCommand(nil) = %v", err)
+	}
+	if !strings.Contains(stdout.String(), "lazydeck 7.7.7 ") {
+		t.Errorf("stdout = %q, want version line", stdout.String())
+	}
+
 	cases := []struct {
-		args []string
-		name string
-		want bool
+		name   string
+		args   []string
+		want   string
+		wantIs error
 	}{
-		{nil, "--check", false},
-		{[]string{"--check"}, "--check", true},
-		{[]string{"--fixture", "--allow-mutations"}, "--allow-mutations", true},
-		{[]string{"--checks"}, "--check", false},
-		{[]string{"--check=true"}, "--check", false},
-		{[]string{"-check"}, "--check", false},
+		{name: "help", args: []string{"-h"}, wantIs: flag.ErrHelp},
+		{name: "unknown flag", args: []string{"--bogus"}, want: "flag provided but not defined"},
+		{name: "positional", args: []string{"extra"}, want: `unexpected argument "extra"`},
 	}
 	for _, tc := range cases {
-		if got := hasFlag(tc.args, tc.name); got != tc.want {
-			t.Errorf("hasFlag(%q, %q) = %v, want %v", tc.args, tc.name, got, tc.want)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			stdout.Reset()
+			stderr.Reset()
+			err := runVersionCommand(tc.args, &stdout, &stderr)
+			if err == nil {
+				t.Fatalf("runVersionCommand(%q) = nil, want an error", tc.args)
+			}
+			if tc.wantIs != nil && !errors.Is(err, tc.wantIs) {
+				t.Errorf("runVersionCommand(%q) = %v, want %v", tc.args, err, tc.wantIs)
+			}
+			if tc.want != "" && !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("runVersionCommand(%q) = %v, want it to mention %q", tc.args, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestRunMCPCommandArguments(t *testing.T) {
+	sandboxEnv(t)
+	cases := []struct {
+		name   string
+		args   []string
+		want   string
+		wantIs error
+	}{
+		{name: "help", args: []string{"-h"}, wantIs: flag.ErrHelp},
+		{name: "long help", args: []string{"--help"}, wantIs: flag.ErrHelp},
+		{name: "unknown flag", args: []string{"--allow-mutation"}, want: "flag provided but not defined"},
+		{name: "positional", args: []string{"extra"}, want: `unexpected argument "extra"`},
+		{name: "equals form", args: []string{"--fixture=true", "--allow-mutations=true"}, want: "auto-start is disabled"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var stderr bytes.Buffer
+			err := runMCPCommand(tc.args, &stderr)
+			if err == nil {
+				t.Fatalf("runMCPCommand(%q) = nil, want an error", tc.args)
+			}
+			if tc.wantIs != nil && !errors.Is(err, tc.wantIs) {
+				t.Errorf("runMCPCommand(%q) = %v, want %v", tc.args, err, tc.wantIs)
+			}
+			if tc.want != "" && !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("runMCPCommand(%q) = %v, want it to mention %q", tc.args, err, tc.want)
+			}
+		})
 	}
 }
 
@@ -247,6 +299,12 @@ func TestMainExitCodes(t *testing.T) {
 		{[]string{"api-key", "bogus"}, "lazydeck:", 1},
 		{[]string{"api-key", "create", "-h"}, "", 0},
 		{[]string{"mcp"}, "lazydeck: connecting to lazydeck serve", 1},
+		{[]string{"mcp", "-h"}, "Usage of mcp", 0},
+		{[]string{"mcp", "--allow-mutation"}, "flag provided but not defined: -allow-mutation", 1},
+		{[]string{"mcp", "extra"}, `lazydeck: unexpected argument "extra"`, 1},
+		{[]string{"version", "-h"}, "Usage of version", 0},
+		{[]string{"version", "--bogus"}, "flag provided but not defined: -bogus", 1},
+		{[]string{"version", "extra"}, `lazydeck: unexpected argument "extra"`, 1},
 	}
 	for _, tc := range cases {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
