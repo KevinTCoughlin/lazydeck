@@ -186,6 +186,86 @@ class DeviceLoginTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             dk.resolve_machine("192.0.2.10", login="-x", need_login=True, need_devkit1=False)
 
+    def test_new_or_ensure_game_rejects_hostile_prepare_upload_user(self):
+        for bad_user in ("--rsh=sh -c id", "-e sh", "", None, "a b", "../root", "deck@evil"):
+            args = SimpleNamespace(
+                name="MyGame",
+                machine="deck",
+                directory="/local/dir",
+                delete_extraneous=False,
+                skip_newer_files=False,
+                verify_checksums=False,
+                filter_args=[],
+                steam_play_debug=dk.SteamPlayDebug.Disabled,
+                cancel_signal=SimpleNamespace(connect=lambda fn: None),
+                argv=[],
+                env_vars={},
+                force_appid="",
+                deps=None,
+            )
+            ssh = mock.Mock()
+            client = mock.Mock()
+            machine = SimpleNamespace(address="10.0.0.5")
+            import json as _json
+
+            with (
+                self.subTest(user=bad_user),
+                mock.patch.object(
+                    dk, "_open_ssh_for_args_all", return_value=(ssh, client, machine)
+                ),
+                mock.patch.object(
+                    dk,
+                    "_simple_ssh",
+                    return_value=(
+                        _json.dumps({"user": bad_user, "directory": "/remote/dir"}),
+                        "",
+                        0,
+                    ),
+                ),
+                self.assertRaises(ValueError),
+            ):
+                dk.new_or_ensure_game(args)
+            client.rsync_transfer.assert_not_called()
+
+    def test_rsync_transfer_rejects_hostile_user_and_separates_operands(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            client = dk.DevkitClient()
+            client.keypath = os.path.join(tmp, "devkit_rsa")
+            client.ssh_known_hosts = os.path.join(tmp, "known_hosts")
+
+            for bad_user in ("--rsh=sh -c id", "-e sh", "", None, "a b", "deck@evil"):
+                fake_proc = mock.Mock()
+                fake_proc.stdout.readline.return_value = b""
+                fake_proc.poll.return_value = 0
+                fake_proc.wait.return_value = 0
+                with (
+                    self.subTest(user=bad_user),
+                    mock.patch.object(dk.subprocess, "Popen", return_value=fake_proc) as popen_mock,
+                    self.assertRaises(ValueError),
+                ):
+                    client.rsync_transfer(tmp, bad_user, "192.0.2.10", "/home/deck/x")
+                popen_mock.assert_not_called()
+
+            captured = {}
+
+            def fake_popen(cmd, **_kwargs):
+                captured["cmd"] = cmd
+                proc = mock.Mock()
+                proc.stdout.readline.return_value = b""
+                proc.poll.return_value = 0
+                proc.wait.return_value = 0
+                return proc
+
+            with mock.patch.object(dk.subprocess, "Popen", fake_popen):
+                client.rsync_transfer(tmp, "deck", "192.0.2.10", "/home/deck/x")
+            cmd = captured["cmd"]
+            self.assertIn("--", cmd)
+            sep_idx = cmd.index("--")
+            self.assertEqual(
+                cmd[sep_idx + 1 :],
+                [f"{tmp.rstrip('/')}/", "deck@192.0.2.10:/home/deck/x/"],
+            )
+
 
 class FakeDevkitService:
     """A one-shot-per-connection HTTP server on 127.0.0.1 standing in for
