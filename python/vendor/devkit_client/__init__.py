@@ -603,10 +603,13 @@ def get_public_key(key):
 
 
 def _fix_key_permissions(key_path, pubkey_path):
-    if platform.system() == 'Linux':
+    # lazydeck: treat every non-Windows POSIX platform (Linux, macOS/Darwin)
+    # with os.chmod instead of falling into the Windows icacls.exe branch.
+    if platform.system() != 'Windows':
         # enforce/fix file permissions
         os.chmod(key_path, 0o400)
-        os.chmod(pubkey_path, 0o400)
+        if os.path.exists(pubkey_path):
+            os.chmod(pubkey_path, 0o400)
     else:
         # fix permissions for private keys the windows way, keep ssh happy
         # do not rely on get_username here, use the full domain\name of the current user - some systems fail if you just give username
@@ -660,8 +663,8 @@ def ensure_devkit_key():
                     os.unlink(p)
             key = paramiko.RSAKey.generate(2048)
             key.write_private_key_file(key_path)
-            o = open(pubkey_path, 'w')
-            o.write(get_public_key(key))
+            with open(pubkey_path, 'w') as o:
+                o.write(get_public_key(key))
         _fix_key_permissions(key_path, pubkey_path)
         return (key, key_path, pubkey_path)
 
