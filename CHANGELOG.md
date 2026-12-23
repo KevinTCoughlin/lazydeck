@@ -11,6 +11,19 @@ the last release are collected in the open `chore(main): release …` pull
 request rather than an Unreleased section here. Earlier entries follow
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.4](https://github.com/KevinTCoughlin/lazydeck/compare/v0.6.3...v0.6.4) (2026-12-23)
+
+
+### Fixed
+
+* **python:** use chmod instead of Windows icacls.exe for devkit key permissions on macOS ([#214](https://github.com/KevinTCoughlin/lazydeck/issues/214)) ([e52c379](https://github.com/KevinTCoughlin/lazydeck/commit/e52c37915696eda8ddf7b9ff283d20facfba3a67))
+* **tui:** keep missing IPv4 status visible in the add wizard ([#228](https://github.com/KevinTCoughlin/lazydeck/issues/228)) ([06c73a4](https://github.com/KevinTCoughlin/lazydeck/commit/06c73a43ad1a2b21467429c19a30f9938f7eeffa))
+
+
+### Dependencies
+
+* bump github.com/charmbracelet/x/ansi from 0.11.8 to 0.12.0 in the go-dependencies group ([#208](https://github.com/KevinTCoughlin/lazydeck/issues/208)) ([6b6c81d](https://github.com/KevinTCoughlin/lazydeck/commit/6b6c81d743ae6a907a7bbc414048db1e0f6602bf))
+
 ## [0.6.3](https://github.com/KevinTCoughlin/lazydeck/compare/v0.6.2...v0.6.3) (2026-12-21)
 
 
