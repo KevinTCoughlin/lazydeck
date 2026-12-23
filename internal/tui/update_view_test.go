@@ -377,6 +377,23 @@ func TestWizardDevkitWithoutAddress(t *testing.T) {
 	}
 }
 
+func TestWizardShowsMissingIPv4AddressOnNarrowTerminal(t *testing.T) {
+	for _, width := range []int{32, 42} {
+		m := newLayoutModel(width, 24, "deck")
+		m = pressLayoutKey(m, "a")
+		m, _ = update(t, m, discoverResultMsg{forWizard: true, found: []client.DiscoveredDevice{
+			{Name: strings.Repeat("界", 24), Port: 32000},
+		}})
+		view := m.View()
+		if !strings.Contains(view, "> 界") || !strings.Contains(view, "no IPv4 address") {
+			t.Errorf("width %d: want the selected name and missing-address status:\n%s", width, view)
+		}
+		if got := lipgloss.Width(view); got > width {
+			t.Errorf("wizard view is %d cells wide for a %d-cell terminal", got, width)
+		}
+	}
+}
+
 // TestWizardPersistsToDevicesToml: with a config path, the picked devkit is
 // written to devices.toml before it is registered.
 func TestWizardPersistsToDevicesToml(t *testing.T) {

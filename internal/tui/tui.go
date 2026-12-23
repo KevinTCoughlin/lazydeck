@@ -1743,9 +1743,16 @@ func (m Model) wizardView() string {
 			style = selectedStyle
 		}
 		// Names and addresses come from mDNS, so from anything on the LAN.
-		line := fmt.Sprintf("%s%-24s %s:%d", cursor, clean(d.Name), clean(d.Address), d.Port)
+		name := clean(d.Name)
+		line := fmt.Sprintf("%s%-24s %s:%d", cursor, name, clean(d.Address), d.Port)
 		if d.Address == "" {
-			line = fmt.Sprintf("%s%-24s no IPv4 address, can't be added", cursor, clean(d.Name))
+			line = fmt.Sprintf("%s%-24s no IPv4 address, can't be added", cursor, name)
+			if lipgloss.Width(line) > m.viewWidth() {
+				// Keep the reason Enter won't work visible; shorten the name first.
+				const status = " no IPv4 address"
+				nameWidth := m.viewWidth() - lipgloss.Width(cursor+status)
+				line = cursor + truncate(name, max(0, nameWidth-1)) + status
+			}
 		}
 		b.WriteString(style.Render(truncate(line, m.viewWidth()-1)) + "\n")
 	}
