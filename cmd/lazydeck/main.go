@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"runtime"
@@ -40,14 +41,13 @@ func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "version", "--version", "-v":
-			if hasFlag(os.Args[2:], "--check") {
-				if err := runVersionCheck(os.Stdout); err != nil {
-					fmt.Fprintln(os.Stderr, "lazydeck:", err)
-					os.Exit(1)
+			if err := runVersionCommand(os.Args[2:], os.Stdout, os.Stderr); err != nil {
+				if errors.Is(err, flag.ErrHelp) {
+					return
 				}
-				return
+				fmt.Fprintln(os.Stderr, "lazydeck:", err)
+				os.Exit(1)
 			}
-			fmt.Println(versionString())
 			return
 		case "help", "--help", "-h":
 			printUsage()
@@ -82,7 +82,10 @@ func main() {
 			}
 			return
 		case "mcp":
-			if err := runMCP(hasFlag(os.Args[2:], "--fixture"), hasFlag(os.Args[2:], "--allow-mutations")); err != nil {
+			if err := runMCPCommand(os.Args[2:], os.Stderr); err != nil {
+				if errors.Is(err, flag.ErrHelp) {
+					return
+				}
 				fmt.Fprintln(os.Stderr, "lazydeck:", err)
 				os.Exit(1)
 			}
@@ -332,16 +335,35 @@ func runAPIKeyCommand(args []string) error {
 	return runAPIKey(args, path, os.Stdout, os.Stderr, time.Now())
 }
 
-// hasFlag reports whether name appears verbatim among args, so subcommands
-// like `serve` can accept simple boolean flags without pulling in the flag
-// package for a single on/off switch.
-func hasFlag(args []string, name string) bool {
-	for _, a := range args {
-		if a == name {
-			return true
-		}
+func runVersionCommand(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("version", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	check := fs.Bool("check", false, "compare against the latest stable release on GitHub")
+	if err := fs.Parse(args); err != nil {
+		return err
 	}
-	return false
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	if *check {
+		return runVersionCheck(stdout)
+	}
+	_, err := fmt.Fprintln(stdout, versionString())
+	return err
+}
+
+func runMCPCommand(args []string, stderr io.Writer) error {
+	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	useFixture := fs.Bool("fixture", false, "auto-start lazydeck serve with the in-memory fake devkit backend")
+	allowMutations := fs.Bool("allow-mutations", false, "register tools that change device or job state")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	return runMCP(*useFixture, *allowMutations)
 }
 
 // runMCP starts `lazydeck mcp`: a Model Context Protocol server (see

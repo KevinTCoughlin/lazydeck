@@ -517,6 +517,22 @@ func TestDetailPanelShowsErrorAndBatch(t *testing.T) {
 	}
 }
 
+func TestDetailPanelHidesBatchCountWhenSelectedDevicesAreFilteredOut(t *testing.T) {
+	m := newTestModelNamed(t, "alpha", "beta")
+	m.selected[0] = true // alpha is selected, beta is not
+	m.filterQuery = "beta"
+	m.cursor = 0
+
+	if p := m.detailPanel(60, 20); strings.Contains(p, "selected for batch actions") {
+		t.Errorf("detail panel claimed batch selection when all selected devices are hidden by filter:\n%s", p)
+	}
+
+	m.selected[1] = true // now beta is also selected and visible
+	if p := m.detailPanel(60, 20); !strings.Contains(p, "1 device(s) selected for batch actions") {
+		t.Errorf("detail panel should count only visible selected devices:\n%s", p)
+	}
+}
+
 func TestRenderStateStyles(t *testing.T) {
 	m := newTestModel(t, 0)
 	cases := []struct {
@@ -833,5 +849,33 @@ func TestDeleteFooterFitsNarrowTerminal(t *testing.T) {
 	footer := m.footerView()
 	if lipgloss.Width(footer) > m.width || !strings.Contains(strings.Join(strings.Fields(footer), " "), "Delete Game_1 from 1 device(s)? This cannot be undone.") {
 		t.Errorf("delete footer at %d columns = %q", m.width, footer)
+	}
+}
+
+func TestDevicePanelAlignsStatusColumnForTruncatedNames(t *testing.T) {
+	m := newTestModelNamed(t,
+		"deck",
+		strings.Repeat("a", 40),
+		strings.Repeat("宽", 20),
+	)
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 120, Height: 24})
+	panel := m.devicePanel(30, 10)
+
+	var badgeCols []int
+	for _, line := range strings.Split(panel, "\n") {
+		idx := strings.Index(line, "[?]")
+		if idx < 0 {
+			continue
+		}
+		badgeCols = append(badgeCols, lipgloss.Width(line[:idx]))
+	}
+	if len(badgeCols) != 3 {
+		t.Fatalf("expected 3 device rows with status badges, got %d:\n%s", len(badgeCols), panel)
+	}
+	for i := 1; i < len(badgeCols); i++ {
+		if badgeCols[i] != badgeCols[0] {
+			t.Errorf("row %d status badge starts at cell %d, want %d (matching short name row):\n%s",
+				i, badgeCols[i], badgeCols[0], panel)
+		}
 	}
 }

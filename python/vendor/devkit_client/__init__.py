@@ -541,9 +541,9 @@ class ServiceListener:
     # either use cached data, or query as needed, but rely on the same zeroconf context as the listening service for consistency
     def update_service_info(self, machine):
         instance_name = machine.name + '.' + STEAM_DEVKIT_TYPE
-        info = None
-        if machine.name in self.devkits:
-            info = self.devkits[machine.name]
+        with self._lock:
+            info = self.devkits.get(machine.name)
+        if info is not None:
             logger.debug(f'zeroconf service info for {machine.name} is in cache.')
         else:
             get_service_delay = time.perf_counter()
@@ -559,12 +559,13 @@ class ServiceListener:
             )
 
         logger.debug("Machine found")
-        if len(info.addresses) <= 0:
+        address = _ipv4_address(info)
+        if address is None:
             raise MachineNotFoundError(
                 f'DNS-SD instance {machine.name} did not publish an IP address yet. {info!r}',
                 name=machine.name
             )
-        machine.address = socket.inet_ntoa(info.addresses[0])
+        machine.address = address
         logger.info("Machine IP: %s", machine.address)
 
         if info.properties:
@@ -675,6 +676,16 @@ def devkit_known_hosts_path():
     trusted LAN and rotate when a device is re-imaged) don't collide with the
     user's real SSH host database. See SECURITY.md for the LAN trust model."""
     return os.path.join(appdirs.user_config_dir('steamos-devkit'), 'known_hosts')
+
+
+def _ssh_config_path(path):
+    """Quote a file path for an ssh -o option (e.g. UserKnownHostsFile).
+
+    OpenSSH parses -o Key=value like an ssh_config line: it splits values on
+    whitespace, interprets quotes and backslash escapes, and expands %-tokens.
+    Matches internal/tui/tui.go's sshConfigPath. (Added by lazydeck.)"""
+    escaped = path.replace('\\', '\\\\').replace('"', '\\"').replace('%', '%%')
+    return f'"{escaped}"'
 
 
 def ssh_strict_host_keys():
@@ -792,10 +803,11 @@ class DevkitClient(object):
         ]
         cmd += [
             '-o', f'StrictHostKeyChecking={strict}',
-            '-o', f'UserKnownHostsFile={devkit_known_hosts_path()}',
+            '-o', f'UserKnownHostsFile={_ssh_config_path(devkit_known_hosts_path())}',
             '-o', 'IdentitiesOnly=yes',
             '-t',
             '-i', self.keypath,
+            '--',
             '{}@{}'.format(username, ipaddress),
         ]
         return cmd
@@ -888,16 +900,19 @@ class DevkitClient(object):
 
         if not os.path.isdir(localdir):
             raise Exception(f'Source directory does not exist: {localdir}')
+        if user is None:
+            raise ValueError('refusing empty devkit login for rsync transfer')
+        check_login(user)
         if sys.platform == 'win32':
             localdir = self.native_to_cygwin_path(localdir)
 
         if self.ssh_known_hosts:
-            # we double shell escape here, which will be a no-op in most cases,
-            # but in pathological setups (Windows with spaces in the path),
-            # a single quote escaping is apparently not enough, presumably because the rsh gets funnelled through another shell:
-            # https://github.com/PowerShell/Win32-OpenSSH/issues/1784
-            # ^ if this bug gets fixed, will this regress?
-            ssh_known_hosts = f'-o UserKnownHostsFile={shlex.quote(shlex.quote(self.ssh_known_hosts))}'
+            # lazydeck: quote and escape for ssh_config (spaces, quotes,
+            # backslashes, and % tokens), then shell-quote the option value
+            # for rsync -e parsing.
+            ssh_known_hosts = (
+                f'-o {shlex.quote("UserKnownHostsFile=" + _ssh_config_path(self.ssh_known_hosts))}'
+            )
         else:
             ssh_known_hosts = ''
 
@@ -932,7 +947,7 @@ class DevkitClient(object):
         ]
         if not upload:
             upload_cmd.reverse()
-        cmd += upload_cmd
+        cmd += ['--'] + upload_cmd
         logger.info(shlex.join(cmd))
         self.rsync_process = subprocess.Popen(
             cmd,
@@ -1086,8 +1101,8 @@ def resolve_machine(name, devkit1=(), login=None, need_login=True,
                 logger.warning('%s; assuming resolvable address instead', e)
 
     # If necessary, ask the server which user to log in as
-    if ((machine.login is None or not machine.devkit1) and
-            (need_login or need_devkit1)):
+    if ((need_login and machine.login is None) or
+            (need_devkit1 and not machine.devkit1)):
         logger.debug('Requesting /properties.json')
         request = urllib.request.Request(f'http://{machine.address}:{machine.http_port}/properties.json')
         try:
@@ -1341,6 +1356,9 @@ def new_or_ensure_game(args):
     json_output = json.loads(out_text)
 
     user = json_output['user']
+    if user is None:
+        raise ValueError('refusing empty devkit login from steamos-prepare-upload')
+    check_login(user)
     destdir = json_output['directory']
 
     logger.info("Performing rsync of files")
@@ -1512,6 +1530,7 @@ def sync_logs(args):
 
     machine = resolve_machine(
         args.machine, login=getattr(args, 'login', None),
+        need_devkit1=False,
         name_type=args.machine_name_type,
         http_port=getattr(args, 'http_port', DEFAULT_DEVKIT_SERVICE_HTTP),
     )
@@ -1674,9 +1693,31 @@ def _simple_ssh(ssh, cmd, silent=False, check_status=False):
     if not silent:
         logger.info(cmd)
     _, stdout, stderr = ssh.exec_command(cmd)
+    # lazydeck: drain stdout and stderr concurrently before waiting for
+    # recv_exit_status(). Calling recv_exit_status() first deadlocks whenever
+    # a remote command fills Paramiko's SSH channel window (2 MiB) on stdout
+    # or stderr, because the remote process cannot exit until the client
+    # drains the window.
+    err_chunks = []
+    err_exc = []
+
+    def _read_stderr():
+        try:
+            err_chunks.append(stderr.read())
+        except BaseException as exc:
+            err_exc.append(exc)
+
+    err_thread = threading.Thread(target=_read_stderr, daemon=True)
+    err_thread.start()
+    try:
+        out_bytes = stdout.read()
+    finally:
+        err_thread.join()
+    if err_exc:
+        raise err_exc[0]
     exit_status = stdout.channel.recv_exit_status()
-    out_text = stdout.read().decode('UTF-8', 'replace')
-    err_text = stderr.read().decode('UTF-8', 'replace')
+    out_text = out_bytes.decode('UTF-8', 'replace')
+    err_text = (err_chunks[0] if err_chunks else b'').decode('UTF-8', 'replace')
     if not silent or (check_status and exit_status != 0):
         if len(out_text) > 0:
             logger.info(out_text)
@@ -2023,9 +2064,14 @@ def delete_title(args):
         cmd += ['--delete-all-titles']
     if args.reset_steam_client:
         cmd += ['--reset-steam-client']
-    (out_text, _, exit_status) = _simple_ssh(ssh, ' '.join(cmd))
+    (out_text, err_text, exit_status) = _simple_ssh(ssh, ' '.join(cmd))
     if exit_status != 0:
-        raise Exception(out_text)
+        detail = out_text.strip()
+        if not detail:
+            lines = [line.strip() for line in err_text.splitlines() if line.strip()]
+            detail = lines[-1][:300] if lines else 'no error output'
+            raise Exception(f'remote command failed on the device (exit status {exit_status}): {detail}')
+        raise Exception(detail)
     return out_text
 
 def simple_command(devkit, cmd):

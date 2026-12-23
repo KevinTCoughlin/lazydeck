@@ -186,6 +186,86 @@ class DeviceLoginTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             dk.resolve_machine("192.0.2.10", login="-x", need_login=True, need_devkit1=False)
 
+    def test_new_or_ensure_game_rejects_hostile_prepare_upload_user(self):
+        for bad_user in ("--rsh=sh -c id", "-e sh", "", None, "a b", "../root", "deck@evil"):
+            args = SimpleNamespace(
+                name="MyGame",
+                machine="deck",
+                directory="/local/dir",
+                delete_extraneous=False,
+                skip_newer_files=False,
+                verify_checksums=False,
+                filter_args=[],
+                steam_play_debug=dk.SteamPlayDebug.Disabled,
+                cancel_signal=SimpleNamespace(connect=lambda fn: None),
+                argv=[],
+                env_vars={},
+                force_appid="",
+                deps=None,
+            )
+            ssh = mock.Mock()
+            client = mock.Mock()
+            machine = SimpleNamespace(address="10.0.0.5")
+            import json as _json
+
+            with (
+                self.subTest(user=bad_user),
+                mock.patch.object(
+                    dk, "_open_ssh_for_args_all", return_value=(ssh, client, machine)
+                ),
+                mock.patch.object(
+                    dk,
+                    "_simple_ssh",
+                    return_value=(
+                        _json.dumps({"user": bad_user, "directory": "/remote/dir"}),
+                        "",
+                        0,
+                    ),
+                ),
+                self.assertRaises(ValueError),
+            ):
+                dk.new_or_ensure_game(args)
+            client.rsync_transfer.assert_not_called()
+
+    def test_rsync_transfer_rejects_hostile_user_and_separates_operands(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            client = dk.DevkitClient()
+            client.keypath = os.path.join(tmp, "devkit_rsa")
+            client.ssh_known_hosts = os.path.join(tmp, "known_hosts")
+
+            for bad_user in ("--rsh=sh -c id", "-e sh", "", None, "a b", "deck@evil"):
+                fake_proc = mock.Mock()
+                fake_proc.stdout.readline.return_value = b""
+                fake_proc.poll.return_value = 0
+                fake_proc.wait.return_value = 0
+                with (
+                    self.subTest(user=bad_user),
+                    mock.patch.object(dk.subprocess, "Popen", return_value=fake_proc) as popen_mock,
+                    self.assertRaises(ValueError),
+                ):
+                    client.rsync_transfer(tmp, bad_user, "192.0.2.10", "/home/deck/x")
+                popen_mock.assert_not_called()
+
+            captured = {}
+
+            def fake_popen(cmd, **_kwargs):
+                captured["cmd"] = cmd
+                proc = mock.Mock()
+                proc.stdout.readline.return_value = b""
+                proc.poll.return_value = 0
+                proc.wait.return_value = 0
+                return proc
+
+            with mock.patch.object(dk.subprocess, "Popen", fake_popen):
+                client.rsync_transfer(tmp, "deck", "192.0.2.10", "/home/deck/x")
+            cmd = captured["cmd"]
+            self.assertIn("--", cmd)
+            sep_idx = cmd.index("--")
+            self.assertEqual(
+                cmd[sep_idx + 1 :],
+                [f"{tmp.rstrip('/')}/", "deck@192.0.2.10:/home/deck/x/"],
+            )
+
 
 class FakeDevkitService:
     """A one-shot-per-connection HTTP server on 127.0.0.1 standing in for
@@ -246,6 +326,68 @@ class DevkitServiceAnswerTests(unittest.TestCase):
 
         self.assertEqual(self.resolve(answer, login="builder").login, "builder")
         self.assertEqual(self.resolve(answer).login, "deck")
+
+    def test_configured_login_skips_http_probe_when_devkit1_not_needed(self):
+        requested = []
+
+        def answer(path):
+            requested.append(path)
+            return http_reply(b'{"login": "deck", "devkit1": "devkit-1"}')
+
+        service = FakeDevkitService(answer)
+        self.addCleanup(service.close)
+        with mock.patch.object(dk, "REQUEST_TIMEOUT", 0.5):
+            machine = dk.resolve_machine(
+                "127.0.0.1",
+                login="builder",
+                need_login=True,
+                need_devkit1=False,
+                http_port=service.port,
+            )
+            self.assertEqual(machine.login, "builder")
+            self.assertEqual(requested, [])
+
+            # When devkit1 IS required, /properties.json is still queried while
+            # preserving the configured login override.
+            machine_with_devkit1 = dk.resolve_machine(
+                "127.0.0.1",
+                login="builder",
+                need_login=True,
+                need_devkit1=True,
+                http_port=service.port,
+            )
+            self.assertEqual(machine_with_devkit1.login, "builder")
+            self.assertEqual(machine_with_devkit1.devkit1, ("devkit-1",))
+            self.assertEqual(requested, ["/properties.json"])
+
+    def test_sync_logs_with_configured_login_skips_http_probe(self):
+        requested = []
+
+        def answer(path):
+            requested.append(path)
+            return http_reply(b'{"login": "deck"}')
+
+        service = FakeDevkitService(answer)
+        self.addCleanup(service.close)
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_client = mock.Mock()
+            args = SimpleNamespace(
+                machine="127.0.0.1",
+                login="builder",
+                machine_name_type=dk.MachineNameType.ADDRESS,
+                http_port=service.port,
+                local_folder=tmp,
+            )
+            with (
+                mock.patch.object(dk, "REQUEST_TIMEOUT", 0.5),
+                mock.patch.object(dk, "DevkitClient", return_value=fake_client),
+            ):
+                dk.sync_logs(args)
+
+        self.assertEqual(requested, [])
+        self.assertEqual(fake_client.rsync_transfer.call_count, 2)
+        for call in fake_client.rsync_transfer.call_args_list:
+            self.assertEqual(call.args[1], "builder")
 
     def test_malformed_properties_fall_back_to_login_name(self):
         for body in (
@@ -529,6 +671,222 @@ class DevkitKeyPermissionsTests(unittest.TestCase):
             self.assertEqual(os.stat(pubkey_path).st_mode & 0o777, 0o400)
             with open(pubkey_path) as f:
                 self.assertIn(key1.get_base64(), f.read())
+
+
+class SimpleSSHDrainTests(unittest.TestCase):
+    """_simple_ssh must drain stdout and stderr concurrently before calling
+    recv_exit_status(), matching ssh_command(), so a command whose output
+    exceeds Paramiko's SSH channel window cannot deadlock."""
+
+    def test_simple_ssh_drains_stdout_and_stderr_before_recv_exit_status(self):
+        stdout_drained = threading.Event()
+        stderr_drained = threading.Event()
+        both_reading = threading.Event()
+        reading_count = 0
+        count_lock = threading.Lock()
+
+        def mark_reading():
+            nonlocal reading_count
+            with count_lock:
+                reading_count += 1
+                if reading_count == 2:
+                    both_reading.set()
+
+        class BlockingChannel:
+            def recv_exit_status(self):
+                # In Paramiko, when the remote command fills the channel
+                # window, it cannot exit until both stdout and stderr are
+                # drained. Failing fast here turns that deadlock into a
+                # deterministic test failure.
+                if not (stdout_drained.wait(timeout=0.5) and stderr_drained.wait(timeout=0.5)):
+                    raise TimeoutError("deadlock: recv_exit_status called before streams drained")
+                return 0
+
+        class FakeStream:
+            def __init__(self, payload: bytes, drained: threading.Event):
+                self.channel = BlockingChannel()
+                self._payload = payload
+                self._drained = drained
+
+            def read(self):
+                mark_reading()
+                # Verify both streams are drained concurrently (a sequential
+                # stdout.read() then stderr.read() deadlocks if stderr fills
+                # the channel window first).
+                if not both_reading.wait(timeout=0.5):
+                    raise TimeoutError("deadlock: stdout and stderr were not drained concurrently")
+                self._drained.set()
+                return self._payload
+
+        fake_ssh = mock.Mock()
+        fake_ssh.exec_command.return_value = (
+            None,
+            FakeStream(b"out-payload", stdout_drained),
+            FakeStream(b"err-payload", stderr_drained),
+        )
+
+        out_text, err_text, exit_status = dk._simple_ssh(fake_ssh, "echo hi", silent=True)
+        self.assertEqual(out_text, "out-payload")
+        self.assertEqual(err_text, "err-payload")
+        self.assertEqual(exit_status, 0)
+
+
+class ServiceListenerUpdateInfoTests(unittest.TestCase):
+    """update_service_info must read the cached devkits dict under _lock and
+    select a usable 4-byte IPv4 address via _ipv4_address() rather than
+    crashing with OSError on truncated address records."""
+
+    def setUp(self):
+        dk.g_zeroconf_listener = None
+
+    def tearDown(self):
+        dk.g_zeroconf_listener = None
+
+    def test_update_service_info_skips_truncated_address_and_picks_ipv4(self):
+        listener = dk.ServiceListener(mock.Mock())
+        with listener._lock:
+            listener.devkits["deck"] = SimpleNamespace(
+                addresses=[b"\x0a\x00", socket.inet_aton("10.0.0.5")],
+                properties={},
+            )
+        machine = dk.Machine("deck")
+        listener.update_service_info(machine)
+        self.assertEqual(machine.address, "10.0.0.5")
+
+    def test_update_service_info_raises_not_found_when_no_valid_ipv4(self):
+        listener = dk.ServiceListener(mock.Mock())
+        with listener._lock:
+            listener.devkits["deck"] = SimpleNamespace(
+                addresses=[b"\x0a\x00"],
+                properties={},
+            )
+        machine = dk.Machine("deck")
+        with self.assertRaises(dk.MachineNotFoundError):
+            listener.update_service_info(machine)
+
+    def test_update_service_info_survives_concurrent_cache_mutation(self):
+        zc = mock.Mock()
+        zc.get_service_info.return_value = SimpleNamespace(
+            addresses=[socket.inet_aton("10.0.0.5")],
+            properties={},
+        )
+        listener = dk.ServiceListener(zc)
+        cached = SimpleNamespace(
+            addresses=[socket.inet_aton("10.0.0.5")],
+            properties={},
+        )
+        stop = threading.Event()
+        errors = []
+
+        def mutate():
+            try:
+                while not stop.is_set():
+                    with listener._lock:
+                        listener.devkits["deck"] = cached
+                    with listener._lock:
+                        listener.devkits.pop("deck", None)
+            except Exception as exc:  # pragma: no cover - failure path
+                errors.append(exc)
+
+        t = threading.Thread(target=mutate)
+        t.start()
+        try:
+            for _ in range(2000):
+                machine = dk.Machine("deck")
+                listener.update_service_info(machine)
+                self.assertEqual(machine.address, "10.0.0.5")
+        finally:
+            stop.set()
+            t.join()
+        self.assertEqual(errors, [])
+
+
+class SshKnownHostsConfigQuotingTests(unittest.TestCase):
+    """UserKnownHostsFile is parsed by ssh like an ssh_config line: it splits
+    on whitespace, interprets quotes/backslashes, and expands % tokens. Both
+    rsync_transfer (-e rsh) and remote_shell_command must quote and escape
+    the path so OpenSSH reads it as one literal file."""
+
+    PATHS = (
+        "/Users/user/Library/Application  Support/steamos-devkit/known_hosts",
+        "/tmp/50%/%d/known_hosts",
+        '/tmp/it\'s "quoted"\\back\\slash/known_hosts',
+        "/tmp/#hash/known_hosts",
+    )
+
+    def _resolve_with_real_ssh(self, real_ssh, ssh_args):
+        import subprocess
+
+        proc = subprocess.run(
+            [real_ssh, "-G", "-F", "/dev/null", *ssh_args],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, f"ssh -G failed for {ssh_args!r}: {proc.stderr}")
+        for line in proc.stdout.splitlines():
+            if line.startswith("userknownhostsfile "):
+                return line[len("userknownhostsfile ") :]
+        self.fail(f"ssh -G output missing userknownhostsfile:\n{proc.stdout}")
+
+    def test_rsync_transfer_preserves_known_hosts_path_through_real_rsync_and_ssh(self):
+        import shutil
+        import subprocess
+
+        real_ssh, rsync = shutil.which("ssh"), shutil.which("rsync")
+        if not real_ssh or not rsync:
+            self.skipTest("needs ssh and rsync")
+
+        for known_hosts in self.PATHS:
+            with self.subTest(known_hosts=known_hosts), tempfile.TemporaryDirectory() as tmp:
+                args_file = os.path.join(tmp, "ssh_args.bin")
+                wrapper = os.path.join(tmp, "ssh_wrap.sh")
+                with open(wrapper, "w") as f:
+                    f.write(
+                        "#!/bin/sh\n"
+                        f'printf "%s\\0" "$@" > {shlex.quote(args_file)}\n'
+                        "exit 1\n"
+                    )
+                os.chmod(wrapper, 0o755)
+
+                src = os.path.join(tmp, "build")
+                os.mkdir(src)
+                client = dk.DevkitClient()
+                client.ssh = wrapper
+                client.rsync = rsync
+                client.keypath = os.path.join(tmp, "devkit_rsa")
+                client.ssh_known_hosts = known_hosts
+
+                with self.assertRaises(subprocess.CalledProcessError):
+                    client.rsync_transfer(src, "deck", "192.0.2.10", "/home/deck/x")
+
+                with open(args_file, "rb") as f:
+                    argv = [a.decode("utf-8") for a in f.read().split(b"\0")[:-1]]
+                opt_idx = argv.index("-o")
+                got = self._resolve_with_real_ssh(
+                    real_ssh, ["-o", argv[opt_idx + 1], "deck@192.0.2.10"]
+                )
+                self.assertEqual(got, known_hosts)
+
+    def test_remote_shell_command_preserves_known_hosts_path_and_separates_destination(self):
+        import shutil
+
+        real_ssh = shutil.which("ssh")
+        if not real_ssh:
+            self.skipTest("needs ssh")
+
+        client = dk.DevkitClient()
+        client.keypath = "/nonexistent/devkit_rsa"
+        for known_hosts in self.PATHS:
+            with (
+                self.subTest(known_hosts=known_hosts),
+                mock.patch.object(dk, "devkit_known_hosts_path", return_value=known_hosts),
+            ):
+                cmd = client.remote_shell_command("deck", "192.0.2.10")
+                got = self._resolve_with_real_ssh(real_ssh, cmd[1:])
+                self.assertEqual(got, known_hosts)
+                self.assertIn("--", cmd)
+                self.assertEqual(cmd[cmd.index("--") + 1], "deck@192.0.2.10")
 
 
 if __name__ == "__main__":

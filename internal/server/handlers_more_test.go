@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -155,6 +156,50 @@ func TestDiscover(t *testing.T) {
 	resp = doRequest(t, ts, "POST", "/v1/devices/discover", map[string]any{"timeout_seconds": "soon"}, testToken)
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("wrong-typed timeout: status = %d, want 400", resp.StatusCode)
+	}
+}
+
+func TestDiscoverEmptyChunkedBody(t *testing.T) {
+	fc := &fakeClient{discoverResult: []client.DiscoveredDevice{{Name: "deck"}}}
+	_, ts := newTestServer(fc)
+	defer ts.Close()
+
+	// Wrapping an empty reader in io.NopCloser prevents net/http from inferring
+	// Content-Length, so the server receives a chunked request (ContentLength == -1).
+	req, err := http.NewRequest(http.MethodPost, ts.URL+"/v1/devices/discover", io.NopCloser(strings.NewReader("")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+testToken)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		t.Fatalf("empty chunked discover body: status = %d (%s), want 200", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	got := decodeBody[struct {
+		Devices []client.DiscoveredDevice `json:"devices"`
+	}](t, resp)
+	if len(got.Devices) != 1 || got.Devices[0].Name != "deck" {
+		t.Fatalf("devices = %#v, want 1 deck", got.Devices)
+	}
+
+	// Truncated JSON over chunked encoding must still be rejected as 400.
+	badReq, err := http.NewRequest(http.MethodPost, ts.URL+"/v1/devices/discover", io.NopCloser(strings.NewReader("{")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	badReq.Header.Set("Authorization", "Bearer "+testToken)
+	badResp, err := http.DefaultClient.Do(badReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = badResp.Body.Close()
+	if badResp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("truncated chunked discover body: status = %d, want 400", badResp.StatusCode)
 	}
 }
 
