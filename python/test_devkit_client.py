@@ -492,5 +492,44 @@ class RsyncOutputTests(unittest.TestCase):
             pipes[0].close()
 
 
+class DevkitKeyPermissionsTests(unittest.TestCase):
+    """_fix_key_permissions must use POSIX chmod on macOS (Darwin), not the
+    Windows icacls.exe fallback."""
+
+    def test_fix_key_permissions_uses_chmod_on_macos(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            key_path = os.path.join(tmp, "devkit_rsa")
+            pubkey_path = os.path.join(tmp, "devkit_rsa.pub")
+            for p in (key_path, pubkey_path):
+                with open(p, "w") as f:
+                    f.write("placeholder")
+                os.chmod(p, 0o644)
+
+            with (
+                mock.patch.object(dk.platform, "system", return_value="Darwin"),
+                mock.patch.object(dk.subprocess, "run") as run_mock,
+            ):
+                dk._fix_key_permissions(key_path, pubkey_path)
+
+            run_mock.assert_not_called()
+            self.assertEqual(os.stat(key_path).st_mode & 0o777, 0o400)
+            self.assertEqual(os.stat(pubkey_path).st_mode & 0o777, 0o400)
+
+    def test_ensure_devkit_key_works_on_macos(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                mock.patch.object(dk.platform, "system", return_value="Darwin"),
+                mock.patch.object(dk.appdirs, "user_config_dir", return_value=tmp),
+            ):
+                key1, key_path, pubkey_path = dk.ensure_devkit_key()
+                key2, _, _ = dk.ensure_devkit_key()
+
+            self.assertEqual(key1.get_base64(), key2.get_base64())
+            self.assertEqual(os.stat(key_path).st_mode & 0o777, 0o400)
+            self.assertEqual(os.stat(pubkey_path).st_mode & 0o777, 0o400)
+            with open(pubkey_path) as f:
+                self.assertIn(key1.get_base64(), f.read())
+
+
 if __name__ == "__main__":
     unittest.main()
