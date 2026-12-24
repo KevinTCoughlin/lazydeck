@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/kevintcoughlin/lazydeck/internal/client"
 	"github.com/kevintcoughlin/lazydeck/internal/config"
+	"github.com/kevintcoughlin/lazydeck/internal/fixture"
 	"github.com/kevintcoughlin/lazydeck/internal/jobs"
 	"github.com/kevintcoughlin/lazydeck/internal/notify"
 )
@@ -55,6 +57,70 @@ func TestGamesListsDeviceGames(t *testing.T) {
 	if len(body.Games) != 1 || body.Games[0]["gameid"] != "mygame" {
 		t.Fatalf("games = %#v", body.Games)
 	}
+}
+
+func TestEmptyGamesAndDiscoverReturnJSONArrays(t *testing.T) {
+	t.Run("nil slices from client", func(t *testing.T) {
+		_, ts := newTestServer(&fakeClient{}, deck1)
+		defer ts.Close()
+
+		resp := doRequest(t, ts, "GET", "/v1/devices/deck-1/games", nil, testToken)
+		body, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("games status = %d, want 200", resp.StatusCode)
+		}
+		if got := strings.TrimSpace(string(body)); got != `{"games":[]}` {
+			t.Errorf("games body = %s, want {\"games\":[]}", got)
+		}
+
+		resp = doRequest(t, ts, "POST", "/v1/devices/discover", map[string]any{}, testToken)
+		body, err = io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("discover status = %d, want 200", resp.StatusCode)
+		}
+		if got := strings.TrimSpace(string(body)); got != `{"devices":[]}` {
+			t.Errorf("discover body = %s, want {\"devices\":[]}", got)
+		}
+	})
+
+	t.Run("default fixture backend", func(t *testing.T) {
+		t.Setenv("LAZYDECK_FIXTURE_GAMES", "")
+		t.Setenv("LAZYDECK_FIXTURE_DISCOVER", "")
+		srv, err := New(fixture.NewFromEnv(), &config.Config{Devices: []config.Device{deck1}}, testToken)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ts := httptest.NewServer(srv.Handler())
+		defer ts.Close()
+
+		resp := doRequest(t, ts, "GET", "/v1/devices/deck-1/games", nil, testToken)
+		body, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.TrimSpace(string(body)); got != `{"games":[]}` {
+			t.Errorf("fixture games body = %s, want {\"games\":[]}", got)
+		}
+
+		resp = doRequest(t, ts, "POST", "/v1/devices/discover", map[string]any{}, testToken)
+		body, err = io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.TrimSpace(string(body)); got != `{"devices":[]}` {
+			t.Errorf("fixture discover body = %s, want {\"devices\":[]}", got)
+		}
+	})
 }
 
 // An error that isn't a *client.CLIError can carry raw subprocess output

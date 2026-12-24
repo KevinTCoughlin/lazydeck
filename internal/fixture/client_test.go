@@ -98,6 +98,12 @@ func TestNewFromEnvDefaultsToReadyStatus(t *testing.T) {
 	if c.DeployErr != nil || c.SyncLogsErr != nil || c.LaunchErr != nil {
 		t.Fatalf("defaults should not configure failures: deploy=%v logs=%v launch=%v", c.DeployErr, c.SyncLogsErr, c.LaunchErr)
 	}
+	if c.GamesResult == nil || len(c.GamesResult) != 0 {
+		t.Fatalf("default GamesResult = %#v, want non-nil empty slice", c.GamesResult)
+	}
+	if c.DiscoverResult == nil || len(c.DiscoverResult) != 0 {
+		t.Fatalf("default DiscoverResult = %#v, want non-nil empty slice", c.DiscoverResult)
+	}
 }
 
 func TestNewFromEnvParsesLaunchFailAndDelay(t *testing.T) {
