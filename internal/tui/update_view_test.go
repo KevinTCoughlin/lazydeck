@@ -231,6 +231,16 @@ func TestFilterInputKeys(t *testing.T) {
 	}
 }
 
+func TestAppliedFilterFitsNarrowTerminal(t *testing.T) {
+	m := New(nil, &config.Config{Devices: []config.Device{{Name: "alpha"}}})
+	m = typeAndEnter(t, sendKey(m, "/"), "al")
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 16, Height: 24})
+	header := m.headerView()
+	if !strings.Contains(header, "/al") || lipgloss.Width(header) > m.width {
+		t.Errorf("applied filter should fit in %d columns: %q", m.width, header)
+	}
+}
+
 func TestFilterCaretMovementKeepsSelectedDevice(t *testing.T) {
 	m := newTestModelNamed(t, "alpha", "beta", "alfalfa")
 	m = sendKey(m, "/")
