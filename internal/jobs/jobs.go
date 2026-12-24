@@ -150,42 +150,51 @@ func (j *Job) EventsSince(after int) (events []Event, wait <-chan struct{}) {
 	return events, j.changed
 }
 
-func (j *Job) appendEvent(status Status, message string, jobErr *Error) {
-	j.mu.Lock()
+func (j *Job) appendEventLocked(status Status, message string, jobErr *Error, now time.Time) chan struct{} {
 	seq := len(j.events) + 1
-	j.events = append(j.events, Event{Seq: seq, Status: status, Message: message, Error: jobErr, Time: time.Now()})
+	j.events = append(j.events, Event{Seq: seq, Status: status, Message: message, Error: jobErr, Time: now})
 	j.status = status
 	j.lastErr = jobErr
 	ch := j.changed
 	j.changed = make(chan struct{})
-	j.mu.Unlock()
-	close(ch)
+	return ch
 }
 
 func (j *Job) markStarted() {
 	j.mu.Lock()
-	j.startedAt = time.Now()
+	now := time.Now()
+	j.startedAt = now
+	ch := j.appendEventLocked(Running, "started", nil, now)
 	j.mu.Unlock()
-	j.appendEvent(Running, "started", nil)
+	close(ch)
 }
 
 func (j *Job) markFinished(status Status, message string, jobErr *Error) {
 	j.mu.Lock()
-	j.finishedAt = time.Now()
+	now := time.Now()
+	j.finishedAt = now
+	ch := j.appendEventLocked(status, message, jobErr, now)
 	j.mu.Unlock()
-	j.appendEvent(status, message, jobErr)
+	close(ch)
 }
 
 // Progress records a human-readable progress note without changing status.
+// Once the job has reached a terminal state, late progress updates are
+// ignored so they cannot append post-terminal events, revert status, or
+// clear a recorded terminal error.
 // The underlying Python bridge calls (Deploy, SyncLogs) are blocking and
 // report no incremental progress of their own, so in practice this MVP only
 // ever emits the "started" and terminal events; Progress exists so a future,
 // more granular bridge call can report real progress without an API change.
 func (j *Job) Progress(message string) {
 	j.mu.Lock()
-	status := j.status
+	if j.status.terminal() {
+		j.mu.Unlock()
+		return
+	}
+	ch := j.appendEventLocked(j.status, message, j.lastErr, time.Now())
 	j.mu.Unlock()
-	j.appendEvent(status, message, nil)
+	close(ch)
 }
 
 // Run is the operation a job executes. It must respect ctx cancellation and

@@ -475,3 +475,131 @@ func TestDeviceFreeOnceJobIsTerminal(t *testing.T) {
 	}
 	waitTerminal(t, second, time.Second)
 }
+
+func TestProgressIgnoredAfterTerminalState(t *testing.T) {
+	m := NewManager(1)
+	var reportFn func(string)
+	job, err := m.Submit("deck-1", "deploy", func(ctx context.Context, report func(string)) error {
+		reportFn = report
+		report("working")
+		return &client.CLIError{Kind: "unreachable", Message: "device offline"}
+	})
+	if err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+	snap := waitTerminal(t, job, time.Second)
+	if snap.Status != Failed || snap.Error == nil || snap.Error.Kind != "unreachable" {
+		t.Fatalf("terminal snapshot = %+v, want failed with unreachable error", snap)
+	}
+	eventsBefore, waitBefore := job.EventsSince(0)
+	if waitBefore != nil {
+		t.Fatal("wait channel should be nil once terminal")
+	}
+
+	// Late progress reports (for example from a helper goroutine finishing
+	// after run returned) must not append post-terminal events or clear
+	// the recorded terminal error.
+	reportFn("late progress")
+
+	after := job.Snapshot()
+	if after.Status != Failed {
+		t.Fatalf("status after late progress = %s, want failed", after.Status)
+	}
+	if after.Error == nil || after.Error.Kind != "unreachable" || after.Error.Message != "device offline" {
+		t.Fatalf("error after late progress = %+v, want unreachable/device offline preserved", after.Error)
+	}
+	if after.LastMessage != snap.LastMessage {
+		t.Fatalf("last_message after late progress = %q, want %q", after.LastMessage, snap.LastMessage)
+	}
+	eventsAfter, waitAfter := job.EventsSince(0)
+	if waitAfter != nil {
+		t.Fatal("wait channel became non-nil after late progress")
+	}
+	if len(eventsAfter) != len(eventsBefore) {
+		t.Fatalf("event count changed from %d to %d after terminal state: %+v", len(eventsBefore), len(eventsAfter), eventsAfter)
+	}
+}
+
+func TestConcurrentProgressAndFinishKeepTerminalInvariants(t *testing.T) {
+	for i := 0; i < 200; i++ {
+		m := NewManager(1)
+		stopProgress := make(chan struct{})
+		progressDone := make(chan struct{})
+		job, err := m.Submit("deck-1", "deploy", func(ctx context.Context, report func(string)) error {
+			go func() {
+				defer close(progressDone)
+				for {
+					select {
+					case <-stopProgress:
+						return
+					default:
+						report("tick")
+					}
+				}
+			}()
+			time.Sleep(100 * time.Microsecond)
+			return &client.CLIError{Kind: "unreachable", Message: "offline"}
+		})
+		if err != nil {
+			t.Fatalf("iter %d Submit: %v", i, err)
+		}
+		snap := waitTerminal(t, job, time.Second)
+		close(stopProgress)
+		<-progressDone
+
+		final := job.Snapshot()
+		if final.Status != Failed {
+			t.Fatalf("iter %d: final status = %s, want failed (initial terminal=%s)", i, final.Status, snap.Status)
+		}
+		if final.Error == nil || final.Error.Kind != "unreachable" {
+			t.Fatalf("iter %d: final error = %+v, want unreachable", i, final.Error)
+		}
+		events, wait := job.EventsSince(0)
+		if wait != nil {
+			t.Fatalf("iter %d: wait channel is non-nil after terminal state", i)
+		}
+		if len(events) == 0 || !events[len(events)-1].Status.terminal() {
+			t.Fatalf("iter %d: last event is not terminal: %+v", i, events)
+		}
+		for idx, e := range events[:len(events)-1] {
+			if e.Status.terminal() {
+				t.Fatalf("iter %d: non-final event %d is terminal: %+v", i, idx, events)
+			}
+		}
+	}
+}
+
+func TestSnapshotLifecycleTimestampsMatchStatus(t *testing.T) {
+	for i := 0; i < 200; i++ {
+		j := &Job{
+			ID:        "job_test",
+			DeviceID:  "deck-1",
+			Operation: "deploy",
+			CreatedAt: time.Now(),
+			status:    Queued,
+			changed:   make(chan struct{}),
+		}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			j.markStarted()
+			j.markFinished(Succeeded, "completed", nil)
+		}()
+		for {
+			snap := j.Snapshot()
+			if snap.Status == Queued && snap.StartedAt != nil {
+				t.Fatalf("iter %d: observed queued job with StartedAt set", i)
+			}
+			if !snap.Status.terminal() && snap.FinishedAt != nil {
+				t.Fatalf("iter %d: observed non-terminal job (%s) with FinishedAt set", i, snap.Status)
+			}
+			if snap.Status.terminal() {
+				if snap.FinishedAt == nil {
+					t.Fatalf("iter %d: observed terminal job without FinishedAt", i)
+				}
+				break
+			}
+		}
+		<-done
+	}
+}
