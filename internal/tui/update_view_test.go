@@ -896,3 +896,11 @@ func TestDevicePanelAlignsStatusColumnForTruncatedNames(t *testing.T) {
 		}
 	}
 }
+
+func TestHeaderTitleFitsNarrowTerminal(t *testing.T) {
+	m := New(nil, &config.Config{})
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 6, Height: 24})
+	if header := m.headerView(); lipgloss.Width(header) > m.width {
+		t.Errorf("header exceeds %d columns: %q", m.width, header)
+	}
+}
