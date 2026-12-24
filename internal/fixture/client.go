@@ -151,7 +151,9 @@ func sleep(ctx context.Context, delay time.Duration, err error) error {
 // script.
 func NewFromEnv() *Client {
 	c := &Client{
-		StatusResult: map[string]any{"state": "ready"},
+		StatusResult:   map[string]any{"state": "ready"},
+		GamesResult:    []any{},
+		DiscoverResult: []client.DiscoveredDevice{},
 	}
 
 	if raw := os.Getenv("LAZYDECK_FIXTURE_STATUS"); raw != "" {

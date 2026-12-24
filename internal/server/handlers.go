@@ -108,6 +108,9 @@ func (s *Server) handleDiscover(w http.ResponseWriter, r *http.Request) {
 		writeClientError(w, err)
 		return
 	}
+	if found == nil {
+		found = []client.DiscoveredDevice{}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"devices": found})
 }
 
@@ -145,6 +148,9 @@ func (s *Server) handleGames(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeClientError(w, err)
 		return
+	}
+	if games == nil {
+		games = []any{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"games": games})
 }
