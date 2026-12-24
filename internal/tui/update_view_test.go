@@ -379,17 +379,24 @@ func TestWizardDevkitWithoutAddress(t *testing.T) {
 
 func TestWizardShowsMissingIPv4AddressOnNarrowTerminal(t *testing.T) {
 	for _, width := range []int{32, 42} {
-		m := newLayoutModel(width, 24, "deck")
-		m = pressLayoutKey(m, "a")
-		m, _ = update(t, m, discoverResultMsg{forWizard: true, found: []client.DiscoveredDevice{
-			{Name: strings.Repeat("界", 24), Port: 32000},
-		}})
-		view := m.View()
-		if !strings.Contains(view, "> 界") || !strings.Contains(view, "no IPv4 address") {
-			t.Errorf("width %d: want the selected name and missing-address status:\n%s", width, view)
-		}
-		if got := lipgloss.Width(view); got > width {
-			t.Errorf("wizard view is %d cells wide for a %d-cell terminal", got, width)
+		for _, name := range []string{
+			strings.Repeat("界", 24),
+			"steam-deck-living-room-oled-01",
+			"steam-deck-001",
+		} {
+			m := newLayoutModel(width, 24, "deck")
+			m = pressLayoutKey(m, "a")
+			m, _ = update(t, m, discoverResultMsg{forWizard: true, found: []client.DiscoveredDevice{
+				{Name: name, Port: 32000},
+			}})
+			view := m.View()
+			wantPrefix := "> " + string([]rune(name)[:1])
+			if !strings.Contains(view, wantPrefix) || !strings.Contains(view, "no IPv4 address") {
+				t.Errorf("width %d, name %q: want the selected name and missing-address status:\n%s", width, name, view)
+			}
+			if got := lipgloss.Width(view); got > width {
+				t.Errorf("width %d, name %q: wizard view is %d cells wide for a %d-cell terminal", width, name, got, width)
+			}
 		}
 	}
 }

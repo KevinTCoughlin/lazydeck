@@ -1770,10 +1770,16 @@ func (m Model) wizardView() string {
 				// Keep the reason Enter won't work visible; shorten the name first.
 				const status = " no IPv4 address"
 				nameWidth := m.viewWidth() - lipgloss.Width(cursor+status)
-				line = cursor + truncate(name, max(0, nameWidth-1)) + status
+				if lipgloss.Width(name) > nameWidth {
+					name = truncate(name, max(0, nameWidth-1))
+				}
+				line = cursor + name + status
 			}
 		}
-		b.WriteString(style.Render(truncate(line, m.viewWidth()-1)) + "\n")
+		if lipgloss.Width(line) > m.viewWidth() {
+			line = truncate(line, max(0, m.viewWidth()-1))
+		}
+		b.WriteString(style.Render(line) + "\n")
 	}
 	help := "↑/↓ select · enter add + register · esc cancel"
 	if lipgloss.Width(help) > m.viewWidth() {
