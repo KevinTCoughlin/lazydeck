@@ -1489,9 +1489,15 @@ func (m Model) headerView() string {
 		return header + "\n" + promptStyle.Render(m.filterInput.View())
 	}
 	if m.filterQuery != "" {
-		hint := "  (esc to clear)"
-		query := truncate("/"+m.filterQuery, max(1, m.viewWidth()-lipgloss.Width(hint)-1))
-		return header + "\n" + promptStyle.Render(query) + dimStyle.Render(hint)
+		const hint = "  (esc to clear)"
+		queryWidth := m.viewWidth() - lipgloss.Width(hint)
+		hintView := dimStyle.Render(hint)
+		if queryWidth < 3 { // Keep room for '/', a query cell and an ellipsis.
+			queryWidth = m.viewWidth()
+			hintView = ""
+		}
+		query := ansi.Truncate(clean("/"+m.filterQuery), queryWidth, "…")
+		return header + "\n" + promptStyle.Render(query) + hintView
 	}
 	return header
 }
