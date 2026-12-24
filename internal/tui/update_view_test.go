@@ -508,6 +508,18 @@ func TestFooterVariants(t *testing.T) {
 	}
 }
 
+func TestPromptFooterKeepsKeyboardHelpInNarrowTerminal(t *testing.T) {
+	m := sendKey(newTestModel(t, 1), "d")
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 24, Height: 24})
+	footer := m.footerView()
+	if width := lipgloss.Width(footer); width > m.width {
+		t.Errorf("prompt footer is %d columns on a %d-column terminal: %q", width, m.width, footer)
+	}
+	if !strings.Contains(strings.Join(strings.Fields(footer), " "), "enter confirm · esc cancel") {
+		t.Errorf("prompt footer is missing keyboard help: %q", footer)
+	}
+}
+
 func TestDetailPanelShowsErrorAndBatch(t *testing.T) {
 	m := newTestModelNamed(t, "a", "b")
 	m.devices[0].dev.Login = "deck"
