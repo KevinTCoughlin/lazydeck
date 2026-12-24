@@ -339,17 +339,17 @@ var (
 )
 
 // Store authenticates presented keys against the key file, re-reading it
-// whenever its modification time or size changes so `lazydeck api-key
-// revoke` takes effect on a running server without a restart.
+// whenever its identity (inode), modification time, or size changes so
+// `lazydeck api-key revoke` and atomic file replacements take effect on a
+// running server without a restart.
 type Store struct {
 	path string
 
-	mu      sync.Mutex
-	modTime time.Time
-	size    int64
-	present bool
-	keys    map[string]Key
-	loadErr error
+	mu       sync.Mutex
+	fileInfo os.FileInfo
+	present  bool
+	keys     map[string]Key
+	loadErr  error
 }
 
 // NewStore returns a Store reading path lazily on first use.
@@ -360,18 +360,21 @@ func NewStore(path string) *Store { return &Store{path: path} }
 func (s *Store) refreshLocked() {
 	info, err := os.Stat(s.path)
 	if errors.Is(err, os.ErrNotExist) {
-		s.present, s.keys, s.loadErr = false, nil, nil
+		s.present, s.fileInfo, s.keys, s.loadErr = false, nil, nil, nil
 		return
 	}
 	if err != nil {
 		s.keys, s.loadErr = nil, err
 		return
 	}
-	if s.present && s.loadErr == nil && info.ModTime().Equal(s.modTime) && info.Size() == s.size {
+	if s.present && s.loadErr == nil && s.fileInfo != nil &&
+		os.SameFile(s.fileInfo, info) &&
+		info.ModTime().Equal(s.fileInfo.ModTime()) &&
+		info.Size() == s.fileInfo.Size() {
 		return
 	}
 	keys, err := Load(s.path)
-	s.present, s.modTime, s.size = true, info.ModTime(), info.Size()
+	s.present, s.fileInfo = true, info
 	if err != nil {
 		s.keys, s.loadErr = nil, err
 		return
