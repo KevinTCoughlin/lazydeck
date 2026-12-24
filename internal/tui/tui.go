@@ -1535,7 +1535,8 @@ func (m Model) footerView() string {
 		if cells := m.promptLabelWidth(); lipgloss.Width(label) > cells {
 			label = truncate(label, cells-1) // the ellipsis takes the last cell
 		}
-		return promptStyle.Render(label) + " " + m.input.View() + "\n" + helpStyle.Render("enter confirm · esc cancel")
+		help := ansi.Wrap("enter confirm · esc cancel", m.viewWidth(), "")
+		return promptStyle.Render(label) + " " + m.input.View() + "\n" + helpStyle.Render(help)
 	}
 	help := "? help · ↑/↓ select · / filter · space multi-select · a add device · s refresh · enter shell · q quit"
 	if lipgloss.Width(help) > m.viewWidth() {
