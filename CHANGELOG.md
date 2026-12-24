@@ -11,6 +11,14 @@ the last release are collected in the open `chore(main): release …` pull
 request rather than an Unreleased section here. Earlier entries follow
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.5](https://github.com/KevinTCoughlin/lazydeck/compare/v0.6.4...v0.6.5) (2026-12-24)
+
+
+### Fixed
+
+* consolidate CLI, TUI, server, and Python fixes ([#215](https://github.com/KevinTCoughlin/lazydeck/issues/215), [#218](https://github.com/KevinTCoughlin/lazydeck/issues/218)-[#227](https://github.com/KevinTCoughlin/lazydeck/issues/227)) ([#227](https://github.com/KevinTCoughlin/lazydeck/issues/227)) ([dcb5f8a](https://github.com/KevinTCoughlin/lazydeck/commit/dcb5f8a5767636151ea30ddbfd73b5d5c6603e5b))
+* return empty JSON arrays and preserve narrow wizard IPv4 status ([#230](https://github.com/KevinTCoughlin/lazydeck/issues/230)-[#231](https://github.com/KevinTCoughlin/lazydeck/issues/231)) ([#231](https://github.com/KevinTCoughlin/lazydeck/issues/231)) ([7808a54](https://github.com/KevinTCoughlin/lazydeck/commit/7808a54486aaac999531cdcf7ed6a8d0a606f950))
+
 ## [0.6.4](https://github.com/KevinTCoughlin/lazydeck/compare/v0.6.3...v0.6.4) (2026-12-23)
 
 
