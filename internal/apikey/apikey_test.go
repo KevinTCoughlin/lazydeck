@@ -173,3 +173,50 @@ func TestMissingStoreRejectsEverything(t *testing.T) {
 		t.Fatalf("err = %v, want ErrUnknown", err)
 	}
 }
+
+func TestStoreReloadsAtomicReplacementWithSameMtimeAndSize(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "api-keys.json")
+	token1, _, err := Create(path, "ci-1", []Scope{ScopeRead}, 0, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	origInfo, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s := NewStore(path)
+	if _, err := s.Authenticate(token1, t0); err != nil {
+		t.Fatalf("initial authenticate: %v", err)
+	}
+
+	// Build a replacement store of identical byte size and mtime, then
+	// atomically swap it into place (matching WriteFileAtomic's rename
+	// onto a new inode within the same coarse timestamp tick).
+	replacement := filepath.Join(dir, "replacement.json")
+	token2, _, err := Create(replacement, "ci-2", []Scope{ScopeRead}, 0, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(replacement, origInfo.ModTime(), origInfo.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	replInfo, err := os.Stat(replacement)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replInfo.Size() != origInfo.Size() || !replInfo.ModTime().Equal(origInfo.ModTime()) {
+		t.Fatalf("test setup mismatch: orig=(%d, %v), repl=(%d, %v)", origInfo.Size(), origInfo.ModTime(), replInfo.Size(), replInfo.ModTime())
+	}
+	if err := os.Rename(replacement, path); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.Authenticate(token1, t0); !errors.Is(err, ErrUnknown) {
+		t.Fatalf("removed key after same-size/same-mtime atomic replace: err = %v, want ErrUnknown", err)
+	}
+	if _, err := s.Authenticate(token2, t0); err != nil {
+		t.Fatalf("replacement key after same-size/same-mtime atomic replace: %v", err)
+	}
+}
