@@ -11,6 +11,13 @@ the last release are collected in the open `chore(main): release …` pull
 request rather than an Unreleased section here. Earlier entries follow
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.6](https://github.com/KevinTCoughlin/lazydeck/compare/v0.6.5...v0.6.6) (2026-12-24)
+
+
+### Fixed
+
+* make job lifecycle atomic and detect atomic API key store replacements ([#233](https://github.com/KevinTCoughlin/lazydeck/issues/233)) ([b2070c8](https://github.com/KevinTCoughlin/lazydeck/commit/b2070c86d478ff6110268198947221a27b3f8475))
+
 ## [0.6.5](https://github.com/KevinTCoughlin/lazydeck/compare/v0.6.4...v0.6.5) (2026-12-24)
 
 
