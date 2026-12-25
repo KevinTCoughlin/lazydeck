@@ -890,6 +890,20 @@ func TestWizardFitsNarrowTerminal(t *testing.T) {
 	}
 }
 
+func TestWizardKeepsAddAndCancelVisibleAt18Columns(t *testing.T) {
+	m := pressLayoutKey(newLayoutModel(18, 8, "deck"), "a")
+	m, _ = update(t, m, discoverResultMsg{forWizard: true, found: []client.DiscoveredDevice{{Name: "kit", Address: "192.0.2.1"}}})
+	view := m.View()
+	if width := lipgloss.Width(view); width > m.width {
+		t.Errorf("wizard width %d exceeds terminal width %d:\n%s", width, m.width, view)
+	}
+	for _, want := range []string{"Add device", "> kit", "↵ add", "esc cancel"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("wizard missing %q:\n%s", want, view)
+		}
+	}
+}
+
 func TestDeleteFooterFitsNarrowTerminal(t *testing.T) {
 	m := typeAndEnter(t, sendKey(newTestModel(t, 1), "x"), "Game_1")
 	m, _ = update(t, m, tea.WindowSizeMsg{Width: 32, Height: 24})

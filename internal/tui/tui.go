@@ -1746,22 +1746,28 @@ func (m Model) helpView() string {
 
 func (m Model) wizardView() string {
 	var b strings.Builder
-	b.WriteString(titleStyle.Render("lazydeck — add device") + "\n\n")
-	wrapStatus := func(text string) string { return ansi.Wrap(text, m.viewWidth(), "") }
+	width := m.viewWidth()
+	fit := func(text string) string { return ansi.Truncate(text, width, "…") }
+	title := "lazydeck — add device"
+	if lipgloss.Width(title) > width {
+		title = "Add device"
+	}
+	b.WriteString(titleStyle.Render(fit(title)) + "\n\n")
+	wrapStatus := func(text string) string { return ansi.Wrap(text, width, "") }
 	if m.wizard.loading {
 		b.WriteString(wrapStatus(m.spinner.View()+" discovering devkits on the LAN (mDNS, ~4s)...") + "\n")
-		b.WriteString("\n" + helpStyle.Render("esc cancel"))
+		b.WriteString("\n" + helpStyle.Render(fit("esc cancel")))
 		return b.String()
 	}
 	if m.wizard.err != nil {
 		b.WriteString(errStyle.Render(wrapStatus("discover failed: "+clean(m.wizard.err.Error()))) + "\n")
-		b.WriteString("\n" + helpStyle.Render("esc back"))
+		b.WriteString("\n" + helpStyle.Render(fit("esc back")))
 		return b.String()
 	}
 	if len(m.wizard.items) == 0 {
 		b.WriteString(wrapStatus("No devkits announced themselves on the LAN.") + "\n")
 		b.WriteString(dimStyle.Render(wrapStatus("Make sure the Deck/Steam Machine is on the same network and Developer Mode pairing is enabled.")) + "\n")
-		b.WriteString("\n" + helpStyle.Render("esc back"))
+		b.WriteString("\n" + helpStyle.Render(fit("esc back")))
 		return b.String()
 	}
 	height := m.height
@@ -1802,13 +1808,16 @@ func (m Model) wizardView() string {
 		b.WriteString(style.Render(line) + "\n")
 	}
 	help := "↑/↓ select · enter add + register · esc cancel"
-	if lipgloss.Width(help) > m.viewWidth() {
+	if lipgloss.Width(help) > width {
 		help = "enter add + register · esc cancel"
 	}
-	if lipgloss.Width(help) > m.viewWidth() {
+	if lipgloss.Width(help) > width {
 		help = "enter add · esc cancel"
 	}
-	b.WriteString("\n" + helpStyle.Render(help))
+	if lipgloss.Width(help) > width {
+		help = "↵ add · esc cancel"
+	}
+	b.WriteString("\n" + helpStyle.Render(fit(help)))
 	return b.String()
 }
 
