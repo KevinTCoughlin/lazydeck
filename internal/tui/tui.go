@@ -1480,7 +1480,7 @@ func (m Model) panelLayout(header, footer string) panelGeometry {
 
 func (m Model) headerView() string {
 	const title, subtitle = "lazydeck", "  — Steam devkit fleet manager"
-	header := titleStyle.Render(title)
+	header := titleStyle.Render(ansi.Truncate(title, m.viewWidth(), "…"))
 	// Keep the header on one physical row so panel layout and mouse hit testing agree.
 	if lipgloss.Width(title+subtitle) <= m.viewWidth() {
 		header += dimStyle.Render(subtitle)
