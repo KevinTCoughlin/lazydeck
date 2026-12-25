@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -601,5 +602,94 @@ func TestSnapshotLifecycleTimestampsMatchStatus(t *testing.T) {
 			}
 		}
 		<-done
+	}
+}
+
+func TestSubmitAfterShutdownRejected(t *testing.T) {
+	m := NewManager(2)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := m.Shutdown(ctx); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
+
+	var ran atomic.Bool
+	job, err := m.Submit("deck-1", "deploy", func(ctx context.Context, report func(string)) error {
+		ran.Store(true)
+		return nil
+	})
+	if err == nil {
+		waitTerminal(t, job, time.Second)
+		t.Fatalf("Submit after Shutdown succeeded (job %s, ran=%v), want error", job.ID, ran.Load())
+	}
+	if !strings.Contains(err.Error(), "shutting down") {
+		t.Fatalf("Submit after Shutdown error = %v, want shutting down error", err)
+	}
+	if ran.Load() {
+		t.Fatal("job run func executed despite Submit after Shutdown failing")
+	}
+}
+
+func TestConcurrentSubmitAndShutdown(t *testing.T) {
+	for iter := 0; iter < 200; iter++ {
+		m := NewManager(4)
+		var shutdownDone atomic.Bool
+		var ranAfterShutdown atomic.Bool
+		var acceptedMu sync.Mutex
+		var accepted []*Job
+
+		const submitters = 4
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		wg.Add(submitters + 1)
+
+		for s := 0; s < submitters; s++ {
+			device := fmt.Sprintf("deck-%d", s)
+			go func() {
+				defer wg.Done()
+				<-start
+				job, err := m.Submit(device, "deploy", func(ctx context.Context, report func(string)) error {
+					if shutdownDone.Load() {
+						ranAfterShutdown.Store(true)
+					}
+					select {
+					case <-ctx.Done():
+						return ctx.Err()
+					case <-time.After(time.Millisecond):
+						return nil
+					}
+				})
+				if err == nil {
+					acceptedMu.Lock()
+					accepted = append(accepted, job)
+					acceptedMu.Unlock()
+				}
+			}()
+		}
+
+		var shutdownErr error
+		go func() {
+			defer wg.Done()
+			<-start
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			shutdownErr = m.Shutdown(ctx)
+			shutdownDone.Store(true)
+		}()
+
+		close(start)
+		wg.Wait()
+
+		if shutdownErr != nil {
+			t.Fatalf("iter %d: Shutdown: %v", iter, shutdownErr)
+		}
+		if ranAfterShutdown.Load() {
+			t.Fatalf("iter %d: job executed after Shutdown returned", iter)
+		}
+		for _, job := range accepted {
+			if snap := job.Snapshot(); !snap.Status.terminal() {
+				t.Fatalf("iter %d: accepted job %s still %s after Shutdown returned", iter, job.ID, snap.Status)
+			}
+		}
 	}
 }

@@ -54,6 +54,11 @@ var ErrDeviceBusy = errors.New("device has a job already queued or running")
 // ErrNotFound is returned when a job ID is unknown to the Manager.
 var ErrNotFound = errors.New("job not found")
 
+// errShuttingDown is returned by Submit/SubmitAs once Shutdown has begun, so
+// no new job goroutines can start or call wg.Add concurrently with Shutdown's
+// wg.Wait.
+var errShuttingDown = errors.New("job manager is shutting down")
+
 // Event is one point-in-time state change of a job, recorded so an SSE
 // subscriber that connects mid-run can be replayed from any point and a
 // subscriber connecting after completion still sees the full history.
@@ -214,10 +219,11 @@ type Manager struct {
 	sem           chan struct{}
 	wg            sync.WaitGroup // tracks every execute() goroutine, for Shutdown
 
-	mu         sync.Mutex
-	jobs       map[string]*Job
-	jobOrder   []string          // job IDs in creation order, for retention pruning
-	deviceBusy map[string]string // deviceID -> occupying job ID
+	mu           sync.Mutex
+	shuttingDown bool
+	jobs         map[string]*Job
+	jobOrder     []string          // job IDs in creation order, for retention pruning
+	deviceBusy   map[string]string // deviceID -> occupying job ID
 
 	// onComplete, if set, is called with every job's final Snapshot once it
 	// reaches a terminal state (see execute). It's used to fan out
@@ -263,6 +269,10 @@ func (m *Manager) Submit(deviceID, operation string, run Run) (*Job, error) {
 // before the job could possibly have finished.
 func (m *Manager) SubmitAs(actor, deviceID, operation string, run Run) (*Job, error) {
 	m.mu.Lock()
+	if m.shuttingDown {
+		m.mu.Unlock()
+		return nil, errShuttingDown
+	}
 	if _, busy := m.deviceBusy[deviceID]; busy {
 		m.mu.Unlock()
 		return nil, ErrDeviceBusy
@@ -288,9 +298,12 @@ func (m *Manager) SubmitAs(actor, deviceID, operation string, run Run) (*Job, er
 	m.jobOrder = append(m.jobOrder, id)
 	m.deviceBusy[deviceID] = id
 	m.pruneLocked()
+	// Increment the WaitGroup before releasing m.mu: Shutdown sets
+	// shuttingDown under m.mu before calling m.wg.Wait(), so Add can never
+	// race with Wait or run after Shutdown has started waiting.
+	m.wg.Add(1)
 	m.mu.Unlock()
 
-	m.wg.Add(1)
 	go m.execute(ctx, job, run)
 	return job, nil
 }
@@ -408,6 +421,7 @@ func (m *Manager) finish(job *Job, status Status, message string, jobErr *Error)
 // running detached after the serve process has already exited.
 func (m *Manager) Shutdown(ctx context.Context) error {
 	m.mu.Lock()
+	m.shuttingDown = true
 	jobs := make([]*Job, 0, len(m.jobs))
 	for _, j := range m.jobs {
 		jobs = append(jobs, j)
