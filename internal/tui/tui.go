@@ -1719,15 +1719,28 @@ var helpKeys = []struct{ key, desc string }{
 
 func (m Model) helpView() string {
 	var b strings.Builder
-	b.WriteString(titleStyle.Render("lazydeck — keybindings") + "\n\n")
-	descWidth := max(1, m.viewWidth()-14)
+	width := m.viewWidth()
+	fit := func(text string) string { return ansi.Truncate(clean(text), width, "…") }
+	b.WriteString(titleStyle.Render(fit("lazydeck — keybindings")) + "\n\n")
+	writeBinding := func(key, desc string) {
+		line := key + " " + desc
+		// Drop the 13-cell column prefix when it leaves little room for text.
+		if width >= 20 {
+			line = fmt.Sprintf("  %-10s %s", key, desc)
+		}
+		b.WriteString(fit(line) + "\n")
+	}
 	for _, k := range helpKeys {
-		fmt.Fprintf(&b, "  %-10s %s\n", k.key, truncate(k.desc, descWidth))
+		writeBinding(k.key, k.desc)
 	}
 	for _, command := range m.customCmds {
-		fmt.Fprintf(&b, "  %-10s %s\n", truncate(command.Key, 10), truncate("custom: "+command.Name, descWidth))
+		writeBinding(truncate(command.Key, 10), "custom: "+command.Name)
 	}
-	b.WriteString("\n" + helpStyle.Render("press any key to go back"))
+	help := "press any key to go back"
+	if lipgloss.Width(help) > width {
+		help = "any key: back"
+	}
+	b.WriteString("\n" + helpStyle.Render(fit(help)))
 	return b.String()
 }
 
