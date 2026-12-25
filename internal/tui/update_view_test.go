@@ -649,6 +649,24 @@ func TestHelpListsCustomCommands(t *testing.T) {
 	}
 }
 
+func TestHelpFitsNarrowTerminal(t *testing.T) {
+	cli := newTestModel(t, 0).cli
+	m := NewWithUserConfig(cli, &config.Config{}, "", &config.UserConfig{CustomCommands: []config.CustomCommand{
+		{Key: "u", Name: "uptime", Command: "uptime"},
+	}})
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 14, Height: 30})
+	m = sendKey(m, "?")
+	view := m.View()
+	if width := lipgloss.Width(view); width > m.width {
+		t.Errorf("help width = %d, want at most %d:\n%s", width, m.width, view)
+	}
+	for _, want := range []string{"lazydeck", "↑/k, ↓/j", "u custom:", "any key: back"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("help is missing %q:\n%s", want, view)
+		}
+	}
+}
+
 func TestTruncate(t *testing.T) {
 	cases := []struct {
 		s    string
