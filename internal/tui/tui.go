@@ -1795,7 +1795,8 @@ func (m Model) wizardView() string {
 		}
 		// Names and addresses come from mDNS, so from anything on the LAN.
 		name := clean(d.Name)
-		line := fmt.Sprintf("%s%-24s %s:%d", cursor, name, clean(d.Address), d.Port)
+		endpoint := fmt.Sprintf("%s:%d", clean(d.Address), d.Port)
+		line := fmt.Sprintf("%s%-24s %s", cursor, name, endpoint)
 		if d.Address == "" {
 			line = fmt.Sprintf("%s%-24s no IPv4 address, can't be added", cursor, name)
 			if lipgloss.Width(line) > m.viewWidth() {
@@ -1807,6 +1808,9 @@ func (m Model) wizardView() string {
 				}
 				line = cursor + name + status
 			}
+		} else if lipgloss.Width(line) > width {
+			// Drop alignment padding before truncating the endpoint.
+			line = cursor + name + " " + endpoint
 		}
 		if lipgloss.Width(line) > m.viewWidth() {
 			line = truncate(line, max(0, m.viewWidth()-1))
