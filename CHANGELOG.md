@@ -11,6 +11,16 @@ the last release are collected in the open `chore(main): release …` pull
 request rather than an Unreleased section here. Earlier entries follow
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.8](https://github.com/KevinTCoughlin/lazydeck/compare/v0.6.7...v0.6.8) (2026-12-26)
+
+
+### Fixed
+
+* **config:** reject case-conflicting keys in AddDevice persistence ([#248](https://github.com/KevinTCoughlin/lazydeck/issues/248)) ([25ed4c3](https://github.com/KevinTCoughlin/lazydeck/commit/25ed4c36d8aa63019e6c5475f08a7980ecb2700c))
+* **tui:** fit the active prompt input in narrow terminals ([#245](https://github.com/KevinTCoughlin/lazydeck/issues/245)) ([829f37a](https://github.com/KevinTCoughlin/lazydeck/commit/829f37a4058b5e6862242f88491ac67f835b7162))
+* **tui:** keep discovered endpoints visible in narrow wizard rows ([#251](https://github.com/KevinTCoughlin/lazydeck/issues/251)) ([86a54b3](https://github.com/KevinTCoughlin/lazydeck/commit/86a54b3c868dde15e289be9a9b2e3be7b2d4658f))
+* **tui:** match Greek sigma variants in the device filter ([#253](https://github.com/KevinTCoughlin/lazydeck/issues/253)) ([8080980](https://github.com/KevinTCoughlin/lazydeck/commit/8080980396f12375f828435a8d4f0fcca49b0cbb))
+
 ## [0.6.7](https://github.com/KevinTCoughlin/lazydeck/compare/v0.6.6...v0.6.7) (2026-12-26)
 
 
