@@ -23,6 +23,7 @@ func FuzzAddDevice(f *testing.F) {
 	f.Add([]byte("refresh_interval_seconds = 5\nwebhooks = [\"https://example.test/h\"]\n"), true, "a'''b", "m\\u0000", "\u2028")
 	f.Add([]byte("[other]\nkey = 1"), true, "a", "b", "c")
 	f.Add([]byte("x = \"\"\"\nopen"), true, "a", "b", "c")
+	f.Add([]byte("Device = []\n"), true, "b", "10.0.0.2", "")
 
 	f.Fuzz(func(t *testing.T, existing []byte, exists bool, name, machine, login string) {
 		var before Config
