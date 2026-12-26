@@ -58,6 +58,13 @@ func TestViewFitsTerminal(t *testing.T) {
 	}
 }
 
+func TestMainPanelsFitVeryNarrowTerminal(t *testing.T) {
+	for _, width := range []int{8, 12} {
+		m := newLayoutModel(width, 24, "宽字符设备")
+		checkViewFits(t, m, "stacked panels")
+	}
+}
+
 func newLayoutModel(width, height int, longName string) Model {
 	cfg := &config.Config{}
 	for _, name := range []string{"deck", longName, "宽字符的设备名称宽字符的设备名称宽字符的设备名称", "lab-03"} {

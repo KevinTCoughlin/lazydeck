@@ -1546,6 +1546,7 @@ func (m Model) footerView() string {
 }
 
 func renderPanel(title, content string, width, height int) string {
+	innerWidth := max(1, width-2)
 	maxContentLines := max(0, height-3)
 	contentLines := strings.Split(content, "\n")
 	if len(contentLines) > maxContentLines {
@@ -1553,16 +1554,20 @@ func renderPanel(title, content string, width, height int) string {
 		if maxContentLines > 0 {
 			contentLines[maxContentLines-1] = dimStyle.Render("…")
 		}
-		content = strings.Join(contentLines, "\n")
 	}
-	body := titleStyle.Render(title)
-	if content != "" {
-		body += "\n" + content
+	// Lip Gloss would otherwise wrap overlong lines after the height
+	// calculation, adding rows and shifting the mouse hit targets.
+	for i, line := range contentLines {
+		contentLines[i] = ansi.Truncate(line, innerWidth, "…")
+	}
+	body := titleStyle.Render(ansi.Truncate(title, innerWidth, "…"))
+	if lines := strings.Join(contentLines, "\n"); lines != "" {
+		body += "\n" + lines
 	}
 	return lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(lipgloss.Color("238")).
-		Width(max(1, width-2)).
+		Width(innerWidth).
 		Height(max(1, height-2)).
 		Render(body)
 }
