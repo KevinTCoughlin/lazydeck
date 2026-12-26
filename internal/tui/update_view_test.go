@@ -962,3 +962,26 @@ func TestEditingFilterFitsNarrowTerminal(t *testing.T) {
 		}
 	}
 }
+
+func TestActivePromptFitsNarrowTerminal(t *testing.T) {
+	for _, width := range []int{6, 12, 16, 20} {
+		m := newTestModel(t, 1)
+		m, _ = update(t, m, tea.WindowSizeMsg{Width: width, Height: 24})
+		m = sendKey(m, "d")
+		for _, key := range []string{"", "M", "y", "G", "a", "m", "e", "1", "2", "3"} {
+			if key != "" {
+				m = sendKey(m, key)
+			}
+			if footer := m.footerView(); lipgloss.Width(footer) > m.width {
+				t.Errorf("width %d (after %q): prompt footer is %d columns wide: %q", width, key, lipgloss.Width(footer), footer)
+			}
+		}
+	}
+	// Resizing narrower while a prompt is already open must also fit.
+	m := sendKey(newTestModel(t, 1), "d")
+	m = sendKey(m, "a")
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 16, Height: 24})
+	if footer := m.footerView(); lipgloss.Width(footer) > m.width {
+		t.Errorf("resized prompt footer is %d columns wide on a %d-column terminal: %q", lipgloss.Width(footer), m.width, footer)
+	}
+}
