@@ -948,3 +948,17 @@ func TestHeaderTitleFitsNarrowTerminal(t *testing.T) {
 		t.Errorf("header exceeds %d columns: %q", m.width, header)
 	}
 }
+
+func TestEditingFilterFitsNarrowTerminal(t *testing.T) {
+	m := newTestModel(t, 1)
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 6, Height: 24})
+	m = sendKey(m, "/")
+	for _, key := range []string{"", "a", "b", "c", "d", "e", "f"} {
+		if key != "" {
+			m = sendKey(m, key)
+		}
+		if header := m.headerView(); lipgloss.Width(header) > m.width {
+			t.Errorf("filter header exceeds %d columns: %q", m.width, header)
+		}
+	}
+}
