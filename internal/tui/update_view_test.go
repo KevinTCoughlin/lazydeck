@@ -707,6 +707,9 @@ func TestFuzzyMatchNonASCII(t *testing.T) {
 		{"é", "Kévin's Deck", true},
 		{"kév", "Kévin's Deck", true},
 		{"デ", "デッキ", true},
+		{"Σ2", "Deck-ος-02", true},
+		{"ς2", "Deck-Σ-02", true},
+		{"2Σ", "Deck-ος-02", false},
 		{"ü", "Deck", false},
 	}
 	for _, tc := range cases {
