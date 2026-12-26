@@ -1184,8 +1184,8 @@ func (m Model) startPrompt(step promptStep, placeholder string) Model {
 	return m
 }
 
-// minInputWidth is the fewest cells the prompt's text field gets, even
-// when its label has to be cut to make room.
+// minInputWidth is the fewest cells reserved for the prompt's text field
+// while shrinking its label, when the terminal is wide enough to fit both.
 const minInputWidth = 16
 
 // promptInputWidth sizes the prompt's text field to what the footer line
@@ -1194,7 +1194,7 @@ const minInputWidth = 16
 // fixed 60 cells, which with a 40-cell label overflowed an 80-column
 // terminal.
 func (m Model) promptInputWidth() int {
-	return max(minInputWidth, m.viewWidth()-m.promptLabelWidth()-promptChrome)
+	return max(1, m.viewWidth()-m.promptLabelWidth()-promptChrome)
 }
 
 // promptChrome is the footer line's cells besides the label and the text:
@@ -1535,8 +1535,9 @@ func (m Model) footerView() string {
 		if cells := m.promptLabelWidth(); lipgloss.Width(label) > cells {
 			label = truncate(label, cells-1) // the ellipsis takes the last cell
 		}
+		promptLine := ansi.Truncate(promptStyle.Render(label)+" "+m.input.View(), m.viewWidth(), "")
 		help := ansi.Wrap("enter confirm · esc cancel", m.viewWidth(), "")
-		return promptStyle.Render(label) + " " + m.input.View() + "\n" + helpStyle.Render(help)
+		return promptLine + "\n" + helpStyle.Render(help)
 	}
 	help := "? help · ↑/↓ select · / filter · space multi-select · a add device · s refresh · enter shell · q quit"
 	if lipgloss.Width(help) > m.viewWidth() {
