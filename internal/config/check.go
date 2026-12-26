@@ -193,6 +193,36 @@ func checkDeviceRoute(d Device) []Finding {
 	return []Finding{{SeverityWarning, `device "/": the API cannot route this name, choose another name to use it with lazydeck serve`}}
 }
 
+func deviceLabel(i int, d Device) string {
+	label := fmt.Sprintf("device #%d", i+1)
+	if strings.TrimSpace(d.Name) != "" {
+		label += fmt.Sprintf(" (%q)", d.Name)
+	}
+	return label
+}
+
+func checkDeviceFields(label string, d Device) []Finding {
+	var findings []Finding
+	add := func(sev Severity, format string, args ...any) {
+		findings = append(findings, Finding{sev, fmt.Sprintf(format, args...)})
+	}
+	for _, f := range [...]struct{ field, value string }{{"name", d.Name}, {"machine", d.Machine}} {
+		switch {
+		case strings.IndexFunc(f.value, unicode.IsControl) >= 0:
+			add(SeverityError, "%s: %s contains a control character", label, f.field)
+		case strings.TrimSpace(f.value) != "" && strings.TrimSpace(f.value) != f.value:
+			add(SeverityWarning, "%s: %s has leading or trailing whitespace", label, f.field)
+		}
+	}
+	if strings.HasPrefix(strings.TrimSpace(d.Machine), "-") {
+		add(SeverityError, "%s: machine %q starts with '-'; no host name does", label, d.Machine)
+	}
+	if d.Login != "" && !plainLogin(d.Login) {
+		add(SeverityError, "%s: login %q is not a plain user name, so the devkit bridge refuses it", label, d.Login)
+	}
+	return findings
+}
+
 // checkRegistry reports on the shared registry, if one is configured.
 func checkRegistry(devicesPath string, cfg *Config, override string) (FileReport, bool) {
 	report := FileReport{Label: "shared registry"}
@@ -216,8 +246,9 @@ func checkRegistry(devicesPath string, cfg *Config, override string) (FileReport
 		report.Findings = append(report.Findings, Finding{SeverityError, err.Error()})
 		return report, true
 	}
-	for _, d := range shared {
+	for i, d := range shared {
 		report.Findings = append(report.Findings, checkDeviceRoute(d)...)
+		report.Findings = append(report.Findings, checkDeviceFields(deviceLabel(i, d), d)...)
 	}
 	_, state := mergeDevices(shared, cfg.Devices, mode)
 	report.Summary = fmt.Sprintf("%s, %s mode", plural(len(shared), "shared device"), mode)
@@ -268,30 +299,14 @@ func CheckDevices(data []byte) (*Config, []Finding) {
 	firstByName := make(map[string]int, len(cfg.Devices))
 	for i, d := range cfg.Devices {
 		findings = append(findings, checkDeviceRoute(d)...)
-		label := fmt.Sprintf("device #%d", i+1)
-		if strings.TrimSpace(d.Name) != "" {
-			label += fmt.Sprintf(" (%q)", d.Name)
-		}
+		label := deviceLabel(i, d)
 		if strings.TrimSpace(d.Name) == "" {
 			add(SeverityError, "%s has no name", label)
 		}
 		if strings.TrimSpace(d.Machine) == "" {
 			add(SeverityError, "%s has no machine", label)
 		}
-		for _, f := range [...]struct{ field, value string }{{"name", d.Name}, {"machine", d.Machine}} {
-			switch {
-			case strings.IndexFunc(f.value, unicode.IsControl) >= 0:
-				add(SeverityError, "%s: %s contains a control character", label, f.field)
-			case strings.TrimSpace(f.value) != "" && strings.TrimSpace(f.value) != f.value:
-				add(SeverityWarning, "%s: %s has leading or trailing whitespace", label, f.field)
-			}
-		}
-		if strings.HasPrefix(strings.TrimSpace(d.Machine), "-") {
-			add(SeverityError, "%s: machine %q starts with '-'; no host name does", label, d.Machine)
-		}
-		if d.Login != "" && !plainLogin(d.Login) {
-			add(SeverityError, "%s: login %q is not a plain user name, so the devkit bridge refuses it", label, d.Login)
-		}
+		findings = append(findings, checkDeviceFields(label, d)...)
 		if first, dup := firstByName[d.Name]; dup && strings.TrimSpace(d.Name) != "" {
 			add(SeverityError, "%s has the same name as device #%d; lazydeck serve refuses to start with duplicate names", label, first+1)
 		} else if !dup {

@@ -501,3 +501,48 @@ machine = "other.local"
 		}
 	}
 }
+
+func TestCheckSharedRegistryValidatesDeviceFields(t *testing.T) {
+	root := isolateConfigEnv(t)
+	dir := filepath.Join(root, "work")
+	local := filepath.Join(dir, "devices.toml")
+	shared := filepath.Join(dir, "team", "devices.toml")
+	user := filepath.Join(dir, "config.yml")
+
+	writeFile(t, local, "registry = \"team/devices.toml\"\n")
+	writeFile(t, shared, `[[device]]
+name = "deck "
+machine = "-oProxyCommand=x"
+login = "de ck"
+
+[[device]]
+name = "b\u001b[2J"
+machine = "10.0.0.2 "
+login = "-l"
+`)
+
+	reports, err := Check(CheckOptions{DevicesPath: local, UserConfigPath: user})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reports) != 3 || reports[1].Label != "shared registry" {
+		t.Fatalf("want a shared registry report, got %+v", reports)
+	}
+	findings := reports[1].Findings
+	got := findingsText(findings)
+	for _, want := range []string{
+		`warning: device #1 ("deck "): name has leading or trailing whitespace`,
+		`error: device #1 ("deck "): machine "-oProxyCommand=x" starts with '-'`,
+		`error: device #1 ("deck "): login "de ck" is not a plain user name, so the devkit bridge refuses it`,
+		`error: device #2 ("b\x1b[2J"): name contains a control character`,
+		`warning: device #2 ("b\x1b[2J"): machine has leading or trailing whitespace`,
+		`error: device #2 ("b\x1b[2J"): login "-l" is not a plain user name, so the devkit bridge refuses it`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in shared registry findings:\n%s", want, got)
+		}
+	}
+	if e, w := countSeverity(findings, SeverityError), countSeverity(findings, SeverityWarning); e != 4 || w != 2 {
+		t.Errorf("got %d errors, %d warnings; want 4, 2:\n%s", e, w, got)
+	}
+}
