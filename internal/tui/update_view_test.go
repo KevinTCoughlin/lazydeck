@@ -890,6 +890,23 @@ func TestWizardFitsNarrowTerminal(t *testing.T) {
 	}
 }
 
+func TestWizardKeepsEndpointsVisibleWithoutPaddingOnNarrowTerminal(t *testing.T) {
+	m := pressLayoutKey(newLayoutModel(26, 12, "deck"), "a")
+	m, _ = update(t, m, discoverResultMsg{forWizard: true, found: []client.DiscoveredDevice{
+		{Name: "kit", Address: "192.0.2.1", Port: 32000},
+		{Name: "kit", Address: "192.0.2.2", Port: 32000},
+	}})
+	view := m.View()
+	if width := lipgloss.Width(view); width > m.width {
+		t.Errorf("wizard width %d exceeds terminal width %d", width, m.width)
+	}
+	for _, want := range []string{"> kit 192.0.2.1:32000", "  kit 192.0.2.2:32000"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("wizard missing %q:\n%s", want, view)
+		}
+	}
+}
+
 func TestWizardKeepsAddAndCancelVisibleAt18Columns(t *testing.T) {
 	m := pressLayoutKey(newLayoutModel(18, 8, "deck"), "a")
 	m, _ = update(t, m, discoverResultMsg{forWizard: true, found: []client.DiscoveredDevice{{Name: "kit", Address: "192.0.2.1"}}})
