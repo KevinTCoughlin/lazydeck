@@ -622,7 +622,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		m.input.Width = m.promptInputWidth()
 		// "/", the text, the cursor cell and a spare column.
-		m.filterInput.Width = max(8, min(40, m.width-3))
+		m.filterInput.Width = max(1, min(40, m.width-3))
 		return m, nil
 
 	case spinner.TickMsg:
@@ -1486,7 +1486,7 @@ func (m Model) headerView() string {
 		header += dimStyle.Render(subtitle)
 	}
 	if m.filterEditing {
-		return header + "\n" + promptStyle.Render(m.filterInput.View())
+		return header + "\n" + promptStyle.Render(ansi.Truncate(m.filterInput.View(), m.viewWidth(), ""))
 	}
 	if m.filterQuery != "" {
 		const hint = "  (esc to clear)"
