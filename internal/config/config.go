@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"text/template"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/BurntSushi/toml"
@@ -91,45 +93,92 @@ func loadLocal(path string) (*Config, error) {
 		}
 	}
 
-	var cfg Config
-	md, err := toml.DecodeFile(path, &cfg)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
-	if conflict := caseConflict(md); conflict != "" {
+	var cfg Config
+	if _, err := toml.Decode(string(data), &cfg); err != nil {
+		return nil, fmt.Errorf("parsing %s: %w", path, err)
+	}
+	if conflict := caseConflict(string(data)); conflict != "" {
 		return nil, fmt.Errorf("parsing %s: %s", path, conflict)
 	}
 	return &cfg, nil
 }
 
-// caseConflict reports two keys of one table that differ only by case, such
-// as `machine` and `Machine` in a [[device]], or "" if there are none.
+// caseConflict reports two keys of one table that fold to the same key under
+// strings.EqualFold, such as `machine` and `Machine` in a [[device]] or
+// `webhooks` and `"webhook\u017f"`, or "" if there are none.
 //
-// The TOML decoder matches keys to fields without regard to case, so both
+// The TOML decoder matches keys to fields with strings.EqualFold, so both
 // spellings fill the same field, in map order: which machine such a device
 // gets changed from one load to the next, and a deploy could go to either.
 // Likewise [[device]] and [[Device]] each replaced the other's whole list.
-func caseConflict(md toml.MetaData) string {
-	seen := map[string]string{} // lower-case dotted key -> as first written
-	for _, key := range md.Keys() {
-		full := key.String()
-		lower := strings.ToLower(full)
-		prev, dup := seen[lower]
-		if dup && prev != full {
-			return fmt.Sprintf("keys %q and %q differ only by case, so they set the same value and which one wins is not defined; keep one", prev, full)
+// Walking the decoded table tree scopes checks to each table independently,
+// including elements of inline-table arrays.
+func caseConflict(data string) string {
+	var raw any
+	if _, err := toml.Decode(data, &raw); err != nil {
+		return ""
+	}
+	return caseConflictInValue(raw, nil)
+}
+
+func caseConflictInValue(v any, prefix toml.Key) string {
+	switch x := v.(type) {
+	case map[string]any:
+		keys := make([]string, 0, len(x))
+		for k := range x {
+			keys = append(keys, k)
 		}
-		if t := md.Type(key...); t == "Hash" || t == "ArrayHash" {
-			// A table, or the next element of an array of tables, starts
-			// here: the keys of the one before are a different table's.
-			for k := range seen {
-				if strings.HasPrefix(k, lower+".") {
-					delete(seen, k)
-				}
+		slices.Sort(keys)
+		seen := make(map[string]string, len(keys))
+		for _, k := range keys {
+			folded := foldKey(k)
+			if prev, dup := seen[folded]; dup {
+				prevKey := append(slices.Clone(prefix), prev).String()
+				curKey := append(slices.Clone(prefix), k).String()
+				return fmt.Sprintf("keys %q and %q differ only by case, so they set the same value and which one wins is not defined; keep one", prevKey, curKey)
+			}
+			seen[folded] = k
+		}
+		for _, k := range keys {
+			if conflict := caseConflictInValue(x[k], append(slices.Clone(prefix), k)); conflict != "" {
+				return conflict
 			}
 		}
-		seen[lower] = full
+	case []map[string]any:
+		for _, elem := range x {
+			if conflict := caseConflictInValue(elem, prefix); conflict != "" {
+				return conflict
+			}
+		}
+	case []any:
+		for _, elem := range x {
+			if conflict := caseConflictInValue(elem, prefix); conflict != "" {
+				return conflict
+			}
+		}
 	}
 	return ""
+}
+
+// foldKey maps each rune of s to the smallest rune in its unicode.SimpleFold
+// equivalence class, so foldKey(a) == foldKey(b) iff strings.EqualFold(a, b).
+func foldKey(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		best := r
+		for cur := unicode.SimpleFold(r); cur != r; cur = unicode.SimpleFold(cur) {
+			if cur < best {
+				best = cur
+			}
+		}
+		b.WriteRune(best)
+	}
+	return b.String()
 }
 
 // Save writes cfg to path as TOML, overwriting any existing contents. The
@@ -285,11 +334,10 @@ func persistNewDevice(path string, staged *Config, d Device) error {
 		return fmt.Errorf("reading %s: %w", path, err)
 	}
 	var before Config
-	beforeMD, err := toml.Decode(string(existing), &before)
-	if err != nil {
+	if _, err := toml.Decode(string(existing), &before); err != nil {
 		return fmt.Errorf("not adding %q: %s no longer parses: %w", d.Name, path, err)
 	}
-	if conflict := caseConflict(beforeMD); conflict != "" {
+	if conflict := caseConflict(string(existing)); conflict != "" {
 		return fmt.Errorf("not adding %q: %s: %s", d.Name, path, conflict)
 	}
 
@@ -311,11 +359,10 @@ func persistNewDevice(path string, staged *Config, d Device) error {
 	out = append(out, block.Bytes()...)
 
 	var after Config
-	afterMD, err := toml.Decode(string(out), &after)
-	if err != nil {
+	if _, err := toml.Decode(string(out), &after); err != nil {
 		return fmt.Errorf("not adding %q: appending to %s would not parse: %w", d.Name, path, err)
 	}
-	if conflict := caseConflict(afterMD); conflict != "" {
+	if conflict := caseConflict(string(out)); conflict != "" {
 		return fmt.Errorf("not adding %q: appending to %s: %s", d.Name, path, conflict)
 	}
 	want := append(append([]Device(nil), before.Devices...), d)
