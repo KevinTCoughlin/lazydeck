@@ -603,3 +603,75 @@ func TestAddDeviceRefusesAFileThatNoLongerParses(t *testing.T) {
 		t.Fatalf("in-memory devices changed: %+v", cfg.Devices)
 	}
 }
+
+// TestAddDeviceRefusesCaseConflict guards against AddDevice writing a
+// devices.toml that Load will reject for case-conflicting keys. A file
+// holding "Device = []" loads cleanly on its own, but appending "[[device]]"
+// creates a case conflict between "Device" and "device" that used to pass
+// persistNewDevice's decode check whenever map iteration visited "device"
+// last, leaving an unloadable config on disk. A file hand-edited into a case
+// conflict after Load must likewise be left untouched.
+func TestAddDeviceRefusesCaseConflict(t *testing.T) {
+	clearRegistryEnv(t)
+
+	t.Run("appending conflicts with existing Device key spelling", func(t *testing.T) {
+		const original = "Device = []\n"
+		// Repeat enough times to defeat random Go map iteration order when
+		// BurntSushi/toml decodes both "Device" and "device".
+		for i := range 20 {
+			path := filepath.Join(t.TempDir(), "devices.toml")
+			if err := os.WriteFile(path, []byte(original), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := Load(path)
+			if err != nil {
+				t.Fatalf("iter %d: Load: %v", i, err)
+			}
+			err = AddDevice(path, cfg, Device{Name: "deck", Machine: "10.0.0.2"})
+			if err == nil || !strings.Contains(err.Error(), "differ only by case") {
+				t.Fatalf("iter %d: AddDevice = %v, want a case-conflict error", i, err)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(data) != original {
+				t.Fatalf("iter %d: file changed:\n%s", i, data)
+			}
+			if len(cfg.Devices) != 0 {
+				t.Fatalf("iter %d: in-memory devices changed: %+v", i, cfg.Devices)
+			}
+		}
+	})
+
+	t.Run("file hand-edited to have a case conflict is left untouched", func(t *testing.T) {
+		const broken = "[[device]]\nname = \"a\"\nMachine = \"10.0.0.1\"\nmachine = \"10.0.0.2\"\n"
+		for i := range 20 {
+			path := filepath.Join(t.TempDir(), "devices.toml")
+			if err := os.WriteFile(path, []byte("[[device]]\nname = \"a\"\nmachine = \"10.0.0.1\"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := Load(path)
+			if err != nil {
+				t.Fatalf("iter %d: Load: %v", i, err)
+			}
+			if err := os.WriteFile(path, []byte(broken), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			err = AddDevice(path, cfg, Device{Name: "b", Machine: "10.0.0.3"})
+			if err == nil || !strings.Contains(err.Error(), "differ only by case") {
+				t.Fatalf("iter %d: AddDevice = %v, want a case-conflict error", i, err)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(data) != broken {
+				t.Fatalf("iter %d: file changed:\n%s", i, data)
+			}
+			if len(cfg.Devices) != 1 {
+				t.Fatalf("iter %d: in-memory devices changed: %+v", i, cfg.Devices)
+			}
+		}
+	})
+}

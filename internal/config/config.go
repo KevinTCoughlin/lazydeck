@@ -285,8 +285,12 @@ func persistNewDevice(path string, staged *Config, d Device) error {
 		return fmt.Errorf("reading %s: %w", path, err)
 	}
 	var before Config
-	if _, err := toml.Decode(string(existing), &before); err != nil {
+	beforeMD, err := toml.Decode(string(existing), &before)
+	if err != nil {
 		return fmt.Errorf("not adding %q: %s no longer parses: %w", d.Name, path, err)
+	}
+	if conflict := caseConflict(beforeMD); conflict != "" {
+		return fmt.Errorf("not adding %q: %s: %s", d.Name, path, conflict)
 	}
 
 	d.Origin = ""
@@ -307,8 +311,12 @@ func persistNewDevice(path string, staged *Config, d Device) error {
 	out = append(out, block.Bytes()...)
 
 	var after Config
-	if _, err := toml.Decode(string(out), &after); err != nil {
+	afterMD, err := toml.Decode(string(out), &after)
+	if err != nil {
 		return fmt.Errorf("not adding %q: appending to %s would not parse: %w", d.Name, path, err)
+	}
+	if conflict := caseConflict(afterMD); conflict != "" {
+		return fmt.Errorf("not adding %q: appending to %s: %s", d.Name, path, conflict)
 	}
 	want := append(append([]Device(nil), before.Devices...), d)
 	if len(after.Devices) != len(want) {
