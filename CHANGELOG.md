@@ -11,6 +11,18 @@ the last release are collected in the open `chore(main): release …` pull
 request rather than an Unreleased section here. Earlier entries follow
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.7](https://github.com/KevinTCoughlin/lazydeck/compare/v0.6.6...v0.6.7) (2026-12-26)
+
+
+### Fixed
+
+* **jobs:** synchronize SubmitAs with Shutdown to prevent WaitGroup race ([#239](https://github.com/KevinTCoughlin/lazydeck/issues/239)) ([51a045a](https://github.com/KevinTCoughlin/lazydeck/commit/51a045a2842997576fb45cd0888bfb365a39cec2))
+* **tui:** fit keybindings help in narrow terminals ([#241](https://github.com/KevinTCoughlin/lazydeck/issues/241)) ([19f3776](https://github.com/KevinTCoughlin/lazydeck/commit/19f3776282eec64607c4596baf58211a8696cb54))
+* **tui:** fit the add-device wizard in very narrow terminals ([#242](https://github.com/KevinTCoughlin/lazydeck/issues/242)) ([4f8fa1c](https://github.com/KevinTCoughlin/lazydeck/commit/4f8fa1cc9e00749efbb7209430828a328650dc7f))
+* **tui:** fit the applied filter header in narrow terminals ([#235](https://github.com/KevinTCoughlin/lazydeck/issues/235)) ([dcd27d8](https://github.com/KevinTCoughlin/lazydeck/commit/dcd27d843118947e691d5b511cdbaa27bb112cb7))
+* **tui:** keep panel rows aligned in narrow terminals ([#246](https://github.com/KevinTCoughlin/lazydeck/issues/246)) ([20c2669](https://github.com/KevinTCoughlin/lazydeck/commit/20c266992b7524cdd657ae10b7cd22c6c1970564))
+* **tui:** wrap prompt shortcuts in narrow terminals ([#240](https://github.com/KevinTCoughlin/lazydeck/issues/240)) ([f4baa6c](https://github.com/KevinTCoughlin/lazydeck/commit/f4baa6cb6c6822a5e95fcfc4614a407c177960e9))
+
 ## [0.6.6](https://github.com/KevinTCoughlin/lazydeck/compare/v0.6.5...v0.6.6) (2026-12-24)
 
 
