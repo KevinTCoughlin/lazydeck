@@ -1006,7 +1006,8 @@ func fuzzyMatch(query, target string) bool {
 		if qi == len(q) {
 			break
 		}
-		if r == q[qi] {
+		// Lowercasing alone does not equate variants like σ and ς.
+		if r == q[qi] || strings.EqualFold(string(r), string(q[qi])) {
 			qi++
 		}
 	}
