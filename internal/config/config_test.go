@@ -675,3 +675,87 @@ func TestAddDeviceRefusesCaseConflict(t *testing.T) {
 		}
 	})
 }
+
+func TestCaseConflictScopeAndUnicodeFold(t *testing.T) {
+	clearRegistryEnv(t)
+
+	t.Run("rejects Unicode simple-fold conflict that BurntSushi/toml decodes nondeterministically", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			toml string
+		}{
+			{
+				name: "webhooks with long s",
+				toml: "webhooks = [\"https://a.test/1\"]\n\"webhook\u017f\" = [\"https://b.test/2\"]\n",
+			},
+			{
+				name: "refresh_interval_seconds with long s",
+				toml: "refresh_interval_seconds = 10\n\"refre\u017fh_interval_seconds\" = 20\n",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "devices.toml")
+				if err := os.WriteFile(path, []byte(tc.toml), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "differ only by case") {
+					t.Fatalf("Load = %v, want a case-conflict error", err)
+				}
+				_, findings := CheckDevices([]byte(tc.toml))
+				found := false
+				for _, f := range findings {
+					if f.Severity == SeverityError && strings.Contains(f.Message, "differ only by case") {
+						found = true
+					}
+				}
+				if !found {
+					t.Fatalf("CheckDevices reported no case-conflict error: %+v", findings)
+				}
+			})
+		}
+	})
+
+	t.Run("inline table array scopes conflicts per element", func(t *testing.T) {
+		const valid = "device = [\n  { name = \"a\", machine = \"10.0.0.1\" },\n  { name = \"b\", Machine = \"10.0.0.2\" },\n]\n"
+		path := filepath.Join(t.TempDir(), "devices.toml")
+		if err := os.WriteFile(path, []byte(valid), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatalf("Load valid inline table array: %v", err)
+		}
+		if len(cfg.Devices) != 2 || cfg.Devices[0].Machine != "10.0.0.1" || cfg.Devices[1].Machine != "10.0.0.2" {
+			t.Fatalf("Devices = %+v", cfg.Devices)
+		}
+		if _, findings := CheckDevices([]byte(valid)); len(findings) != 0 {
+			t.Fatalf("CheckDevices(valid inline table array) = %+v, want no findings", findings)
+		}
+
+		const invalid = "device = [\n  { name = \"a\", machine = \"10.0.0.1\", Machine = \"10.0.0.2\" },\n]\n"
+		badPath := filepath.Join(t.TempDir(), "bad.toml")
+		if err := os.WriteFile(badPath, []byte(invalid), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(badPath); err == nil || !strings.Contains(err.Error(), "differ only by case") {
+			t.Fatalf("Load(invalid inline table) = %v, want case-conflict error", err)
+		}
+	})
+
+	t.Run("quoted key containing dot does not collide with nested table key", func(t *testing.T) {
+		const valid = "[other]\n\"a.b\" = 1\n[other.A]\nb = 2\n"
+		path := filepath.Join(t.TempDir(), "devices.toml")
+		if err := os.WriteFile(path, []byte(valid), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(path); err != nil {
+			t.Fatalf("Load valid dotted vs quoted key: %v", err)
+		}
+		_, findings := CheckDevices([]byte(valid))
+		for _, f := range findings {
+			if f.Severity == SeverityError {
+				t.Fatalf("CheckDevices reported unexpected error: %+v", f)
+			}
+		}
+	})
+}

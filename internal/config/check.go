@@ -253,7 +253,7 @@ func CheckDevices(data []byte) (*Config, []Finding) {
 		return nil, findings
 	}
 
-	if conflict := caseConflict(md); conflict != "" {
+	if conflict := caseConflict(string(data)); conflict != "" {
 		add(SeverityError, "%s", conflict)
 	}
 
