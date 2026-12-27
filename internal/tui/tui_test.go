@@ -401,7 +401,7 @@ func TestMouseWheelMovesCursor(t *testing.T) {
 func TestMouseClickSelectsDevice(t *testing.T) {
 	m := newTestModel(t, 3)
 	top := m.deviceListTop()
-	updated, _ := m.Update(tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionPress, Y: top + 2})
+	updated, _ := m.Update(tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionPress, X: 1, Y: top + 2})
 	m = updated.(Model)
 	if m.cursor != 2 {
 		t.Fatalf("expected clicking the third row to select cursor 2, got %d", m.cursor)
@@ -409,7 +409,7 @@ func TestMouseClickSelectsDevice(t *testing.T) {
 
 }
 
-func TestMouseClickOutsideDevicePanelDoesNotSelectDevice(t *testing.T) {
+func TestMouseClickOutsideDeviceRowsDoesNotSelectDevice(t *testing.T) {
 	m := New(nil, &config.Config{Devices: []config.Device{{Name: "first"}, {Name: "second"}}})
 	t.Cleanup(m.Shutdown)
 	m.width = 120
@@ -420,6 +420,8 @@ func TestMouseClickOutsideDevicePanelDoesNotSelectDevice(t *testing.T) {
 		name string
 		x    int
 	}{
+		{"left border", 0},
+		{"right border", layout.deviceWidth - 1},
 		{"gutter", layout.deviceWidth},
 		{"detail", layout.deviceWidth + 2},
 		{"activity", layout.deviceWidth + layout.detailWidth + 3},
@@ -429,7 +431,7 @@ func TestMouseClickOutsideDevicePanelDoesNotSelectDevice(t *testing.T) {
 				Button: tea.MouseButtonLeft, Action: tea.MouseActionPress, X: tc.x, Y: y,
 			})
 			if got := updated.(Model).cursor; got != 0 {
-				t.Fatalf("click outside device panel moved cursor to %d; want 0", got)
+				t.Fatalf("click outside device rows moved cursor to %d; want 0", got)
 			}
 		})
 	}
@@ -447,6 +449,7 @@ func TestMouseClickAccountsForDevicePagination(t *testing.T) {
 	updated, _ := m.Update(tea.MouseMsg{
 		Button: tea.MouseButtonLeft,
 		Action: tea.MouseActionPress,
+		X:      1,
 		Y:      m.deviceListTop(),
 	})
 	m = updated.(Model)
