@@ -28,8 +28,7 @@ func FuzzAddDevice(f *testing.F) {
 	f.Fuzz(func(t *testing.T, existing []byte, exists bool, name, machine, login string) {
 		var before Config
 		if exists {
-			md, err := toml.Decode(string(existing), &before)
-			if err != nil || caseConflict(md) != "" {
+			if _, err := toml.Decode(string(existing), &before); err != nil || caseConflict(string(existing)) != "" {
 				return // loadLocal would have refused it already
 			}
 			// A registry setting makes Load resolve another file; AddDevice

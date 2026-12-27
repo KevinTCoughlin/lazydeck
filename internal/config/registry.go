@@ -244,7 +244,7 @@ func loadRegistry(path string) ([]Device, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parsing shared registry %s: %w", path, err)
 	}
-	if conflict := caseConflict(md); conflict != "" {
+	if conflict := caseConflict(string(data)); conflict != "" {
 		return nil, fmt.Errorf("shared registry %s: %s", path, conflict)
 	}
 	if undecoded := md.Undecoded(); len(undecoded) > 0 {
