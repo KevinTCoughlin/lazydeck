@@ -1610,6 +1610,10 @@ func (m Model) devicePanel(width, height int) string {
 			cursor = "> "
 			style = selectedStyle
 		}
+		// Drop the cursor padding when a one-cell name and badge barely fit.
+		if width < 10 {
+			cursor = cursor[:1]
+		}
 		mark := " "
 		if m.selected[index] {
 			mark = "*"
