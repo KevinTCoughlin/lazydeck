@@ -11,6 +11,23 @@ the last release are collected in the open `chore(main): release …` pull
 request rather than an Unreleased section here. Earlier entries follow
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.8](https://github.com/KevinTCoughlin/lazydeck/compare/v0.6.7...v0.6.8) (2026-12-27)
+
+
+### Fixed
+
+* **cli:** reject empty --devices flag in api-key create ([#256](https://github.com/KevinTCoughlin/lazydeck/issues/256)) ([dc76f41](https://github.com/KevinTCoughlin/lazydeck/commit/dc76f417c471e2d889a3956e02ff59093dfa03d0))
+* **config:** reject case-conflicting keys in AddDevice persistence ([#248](https://github.com/KevinTCoughlin/lazydeck/issues/248)) ([25ed4c3](https://github.com/KevinTCoughlin/lazydeck/commit/25ed4c36d8aa63019e6c5475f08a7980ecb2700c))
+* **config:** scope TOML case-conflict checks per table with EqualFold ([#252](https://github.com/KevinTCoughlin/lazydeck/issues/252)) ([1ec3445](https://github.com/KevinTCoughlin/lazydeck/commit/1ec3445f4bda03a1569f2b9762e9af6abbeb7d6b))
+* **config:** validate raw webhook URLs and hostnames in config check ([#250](https://github.com/KevinTCoughlin/lazydeck/issues/250)) ([82a708f](https://github.com/KevinTCoughlin/lazydeck/commit/82a708fbc48374aff1c15d5af4415d78f76e076b))
+* **tui:** fit the active prompt input in narrow terminals ([#245](https://github.com/KevinTCoughlin/lazydeck/issues/245)) ([829f37a](https://github.com/KevinTCoughlin/lazydeck/commit/829f37a4058b5e6862242f88491ac67f835b7162))
+* **tui:** ignore clicks on device panel borders ([#254](https://github.com/KevinTCoughlin/lazydeck/issues/254)) ([c72bdb6](https://github.com/KevinTCoughlin/lazydeck/commit/c72bdb6b3c8e9eb165f7214e66902b9b864f81b2))
+* **tui:** ignore surrounding whitespace in device filters ([#260](https://github.com/KevinTCoughlin/lazydeck/issues/260)) ([354aab8](https://github.com/KevinTCoughlin/lazydeck/commit/354aab898835897e560ae633f72c965d7ae84672))
+* **tui:** keep device status badges visible in narrow panels ([#257](https://github.com/KevinTCoughlin/lazydeck/issues/257)) ([10969b5](https://github.com/KevinTCoughlin/lazydeck/commit/10969b51e37365c0cfafe84f209d378c9c503c1f))
+* **tui:** keep discovered endpoints visible in narrow wizard rows ([#251](https://github.com/KevinTCoughlin/lazydeck/issues/251)) ([86a54b3](https://github.com/KevinTCoughlin/lazydeck/commit/86a54b3c868dde15e289be9a9b2e3be7b2d4658f))
+* **tui:** keep one device visible in short stacked layouts ([#255](https://github.com/KevinTCoughlin/lazydeck/issues/255)) ([ce10d2c](https://github.com/KevinTCoughlin/lazydeck/commit/ce10d2c52d9521038ec4d57eb6efeddd8abec16c))
+* **tui:** match Greek sigma variants in the device filter ([#253](https://github.com/KevinTCoughlin/lazydeck/issues/253)) ([8080980](https://github.com/KevinTCoughlin/lazydeck/commit/8080980396f12375f828435a8d4f0fcca49b0cbb))
+
 ## [0.6.7](https://github.com/KevinTCoughlin/lazydeck/compare/v0.6.6...v0.6.7) (2026-12-26)
 
 
