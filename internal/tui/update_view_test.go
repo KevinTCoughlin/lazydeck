@@ -933,6 +933,19 @@ func TestDeleteFooterFitsNarrowTerminal(t *testing.T) {
 	}
 }
 
+func TestNarrowDevicePanelKeepsStatusBadge(t *testing.T) {
+	for _, width := range []int{10, 12, 16} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			m := newTestModelNamed(t, strings.Repeat("宽", 10))
+			m, _ = update(t, m, tea.WindowSizeMsg{Width: width, Height: 24})
+			panel := m.devicePanel(width, 8)
+			if !strings.Contains(panel, "[?]") || lipgloss.Width(panel) != width {
+				t.Fatalf("expected a visible status badge in a %d-column panel:\n%s", width, panel)
+			}
+		})
+	}
+}
+
 func TestDevicePanelAlignsStatusColumnForTruncatedNames(t *testing.T) {
 	m := newTestModelNamed(t,
 		"deck",

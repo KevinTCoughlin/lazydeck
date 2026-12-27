@@ -1146,9 +1146,10 @@ func (m Model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		if msg.Action != tea.MouseActionPress {
 			return m, nil
 		}
-		// In the wide layout, the detail and activity panels share these rows.
+		// Only the interior of the device panel is clickable. In the wide
+		// layout, the detail and activity panels also share these rows.
 		layout := m.panelLayout(m.headerView(), m.footerView())
-		if msg.X < 0 || msg.X >= layout.deviceWidth {
+		if msg.X <= 0 || msg.X >= layout.deviceWidth-1 {
 			return m, nil
 		}
 		row := msg.Y - m.deviceListTop()
@@ -1465,12 +1466,10 @@ func (m Model) panelLayout(header, footer string) panelGeometry {
 		}
 	}
 
-	// Three stacked panels need 3 lines each for their borders and title.
-	// Their floor used to be 6 lines each, which on a terminal shorter
-	// than about 22 lines made the view taller than the screen, and Bubble
-	// Tea then dropped the header off the top.
-	usableHeight := max(9, bodyHeight)
-	deviceHeight := max(3, usableHeight*40/100)
+	// Allow three lines per stacked panel for its borders and title, plus
+	// one device row so keyboard navigation never selects an invisible row.
+	usableHeight := max(10, bodyHeight)
+	deviceHeight := max(4, usableHeight*40/100)
 	detailHeight := max(3, usableHeight*30/100)
 	logHeight := max(3, usableHeight-deviceHeight-detailHeight)
 	return panelGeometry{
@@ -1599,7 +1598,9 @@ func (m Model) devicePanel(width, height int) string {
 		title = fmt.Sprintf("DEVICES  %d-%d/%d", start+1, end, len(visible))
 	}
 	lines := make([]string, 0, end-start)
-	nameWidth := max(8, width-10)
+	// Leave room for the borders, selection markers, and status badge.
+	// Keep a single name cell (an ellipsis if needed) on very narrow rows.
+	nameWidth := max(1, width-10)
 	for row := start; row < end; row++ {
 		index := visible[row]
 		device := m.devices[index]
