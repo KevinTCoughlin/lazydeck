@@ -1598,7 +1598,9 @@ func (m Model) devicePanel(width, height int) string {
 		title = fmt.Sprintf("DEVICES  %d-%d/%d", start+1, end, len(visible))
 	}
 	lines := make([]string, 0, end-start)
-	nameWidth := max(8, width-10)
+	// Leave room for the borders, selection markers, and status badge.
+	// Keep a single name cell (an ellipsis if needed) on very narrow rows.
+	nameWidth := max(1, width-10)
 	for row := start; row < end; row++ {
 		index := visible[row]
 		device := m.devices[index]
