@@ -934,7 +934,7 @@ func TestDeleteFooterFitsNarrowTerminal(t *testing.T) {
 }
 
 func TestNarrowDevicePanelKeepsStatusBadge(t *testing.T) {
-	for _, width := range []int{10, 12, 16} {
+	for _, width := range []int{9, 10, 12, 16} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			m := newTestModelNamed(t, strings.Repeat("宽", 10))
 			m, _ = update(t, m, tea.WindowSizeMsg{Width: width, Height: 24})
