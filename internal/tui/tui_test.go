@@ -497,6 +497,20 @@ func TestNarrowLayoutStacksPanels(t *testing.T) {
 	}
 }
 
+func TestShortStackedLayoutShowsSelectedDevice(t *testing.T) {
+	m := newTestModelNamed(t, "first-deck", "second-deck")
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 72, Height: 13})
+	for _, name := range []string{"first-deck", "second-deck"} {
+		view := m.View()
+		row := strings.Split(view, "\n")[m.deviceListTop()]
+		if !strings.Contains(row, name) {
+			t.Fatalf("device row = %q, want selected device %q", row, name)
+		}
+		checkViewFits(t, m, "short stacked layout")
+		m = sendKey(m, "j")
+	}
+}
+
 func TestMouseIgnoredDuringPrompt(t *testing.T) {
 	m := newTestModel(t, 3)
 	m = sendKey(m, "d")
