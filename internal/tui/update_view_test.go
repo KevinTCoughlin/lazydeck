@@ -231,6 +231,19 @@ func TestFilterInputKeys(t *testing.T) {
 	}
 }
 
+func TestFilterIgnoresSurroundingWhitespace(t *testing.T) {
+	m := newTestModelNamed(t, "alpha deck", "alphadeck", "beta")
+	m = sendKey(m, "/")
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(" alpha deck "), Paste: true})
+	if got := m.visibleIndices(); !slices.Equal(got, []int{0}) {
+		t.Errorf("visible while editing %q = %v, want [0]", m.filterQuery, got)
+	}
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	if got := m.visibleIndices(); !slices.Equal(got, []int{0}) {
+		t.Errorf("visible after applying %q = %v, want [0]", m.filterQuery, got)
+	}
+}
+
 func TestAppliedFilterFitsNarrowTerminal(t *testing.T) {
 	m := New(nil, &config.Config{Devices: []config.Device{{Name: "alpha"}}})
 	m = typeAndEnter(t, sendKey(m, "/"), "al")

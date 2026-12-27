@@ -965,7 +965,8 @@ func (m Model) runCustomCommand(command config.CustomCommand) (tea.Model, tea.Cm
 // fuzzy filter (see issue #4), in display order. With no filter applied it
 // is simply every device index.
 func (m Model) visibleIndices() []int {
-	if strings.TrimSpace(m.filterQuery) == "" {
+	query := strings.TrimSpace(m.filterQuery)
+	if query == "" {
 		idx := make([]int, len(m.devices))
 		for i := range idx {
 			idx[i] = i
@@ -974,7 +975,7 @@ func (m Model) visibleIndices() []int {
 	}
 	idx := make([]int, 0, len(m.devices))
 	for i, d := range m.devices {
-		if fuzzyMatch(m.filterQuery, d.dev.Name) || fuzzyMatch(m.filterQuery, d.dev.Machine) {
+		if fuzzyMatch(query, d.dev.Name) || fuzzyMatch(query, d.dev.Machine) {
 			idx = append(idx, i)
 		}
 	}
