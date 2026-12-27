@@ -42,6 +42,15 @@ func runAPIKey(args []string, path string, stdout, stderr io.Writer, now time.Ti
 		if err != nil {
 			return err
 		}
+		devicesSet := false
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name == "devices" {
+				devicesSet = true
+			}
+		})
+		if devicesSet && len(parsedDevices) == 0 {
+			return errors.New("--devices requires at least one device name")
+		}
 		token, key, err := apikey.CreateForDevices(path, *name, parsed, parsedDevices, *expiresIn, now)
 		if err != nil {
 			return err
