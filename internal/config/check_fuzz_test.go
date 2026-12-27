@@ -1,6 +1,7 @@
 package config
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 
@@ -21,6 +22,7 @@ func FuzzCheckDevices(f *testing.F) {
 	f.Add([]byte("x = \"\"\"\nopen"))
 	f.Add([]byte("[[device]]\nname = \"deck\"\nMachine = \"10.0.0.1\"\nmachine = \"10.0.0.2\"\n"))
 	f.Add([]byte("[[device]]\nname = \"a\"\nmachine = \"x\"\n[[Device]]\nname = \"b\"\nmachine = \"y\"\n"))
+	f.Add([]byte("webhooks = [\" https://example.test/h\", \"https://example.test/h\\n\", \"https://:8080/h\"]\n"))
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		cfg, findings := CheckDevices(data)
@@ -66,6 +68,10 @@ func FuzzCheckDevices(f *testing.F) {
 		for i, raw := range cfg.Webhooks {
 			if checkWebhook(i, raw) != nil && countSeverity(checkWebhook(i, raw), SeverityError) > 0 {
 				t.Fatalf("no errors, but webhook %d is invalid", i)
+			}
+			req, reqErr := http.NewRequest(http.MethodPost, raw, nil)
+			if reqErr != nil || req.URL.Hostname() == "" {
+				t.Fatalf("no errors, but webhook %d (%q) cannot build a valid HTTP request: %v", i, raw, reqErr)
 			}
 		}
 	})

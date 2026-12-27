@@ -337,15 +337,19 @@ func plainLogin(login string) bool {
 // checkWebhook validates webhooks[i]. A webhook URL is a credential (its
 // path holds the token), so findings name only its scheme and host.
 func checkWebhook(i int, raw string) []Finding {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
 		return []Finding{{SeverityError, fmt.Sprintf("webhooks[%d] is not an http(s) URL, so it can never be posted to", i)}}
 	}
-	if u.Scheme == "http" && !isLoopbackHost(u.Hostname()) {
-		return []Finding{{SeverityWarning, fmt.Sprintf(
-			"webhooks[%d] (http://%s/...) is plain http: the URL is a secret and is sent unencrypted", i, u.Host)}}
+	var findings []Finding
+	if strings.TrimSpace(raw) != raw {
+		findings = append(findings, Finding{SeverityWarning, fmt.Sprintf("webhooks[%d] has leading or trailing whitespace", i)})
 	}
-	return nil
+	if u.Scheme == "http" && !isLoopbackHost(u.Hostname()) {
+		findings = append(findings, Finding{SeverityWarning, fmt.Sprintf(
+			"webhooks[%d] (http://%s/...) is plain http: the URL is a secret and is sent unencrypted", i, u.Host)})
+	}
+	return findings
 }
 
 func isLoopbackHost(host string) bool {

@@ -501,3 +501,31 @@ machine = "other.local"
 		}
 	}
 }
+
+func TestCheckWebhookRejectsUnpostableWhitespaceAndMissingHost(t *testing.T) {
+	const toml = `webhooks = [
+  " https://hooks.slack.com/services/T0/s3cr3t-lead",
+  "https://hooks.slack.com/services/T0/s3cr3t-nl\n",
+  "https://:8080/s3cr3t-nohost",
+  "https://hooks.slack.com/services/T0/s3cr3t-trail ",
+]
+`
+	_, findings := CheckDevices([]byte(toml))
+	got := findingsText(findings)
+	if strings.Contains(got, "s3cr3t") {
+		t.Fatalf("findings leak webhook secret:\n%s", got)
+	}
+	for _, want := range []string{
+		"error: webhooks[0] is not an http(s) URL, so it can never be posted to",
+		"error: webhooks[1] is not an http(s) URL, so it can never be posted to",
+		"error: webhooks[2] is not an http(s) URL, so it can never be posted to",
+		"warning: webhooks[3] has leading or trailing whitespace",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in findings:\n%s", want, got)
+		}
+	}
+	if e, w := countSeverity(findings, SeverityError), countSeverity(findings, SeverityWarning); e != 3 || w != 1 {
+		t.Errorf("got %d errors, %d warnings; want 3, 1:\n%s", e, w, got)
+	}
+}
