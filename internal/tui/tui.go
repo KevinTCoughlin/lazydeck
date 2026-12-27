@@ -1146,9 +1146,10 @@ func (m Model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		if msg.Action != tea.MouseActionPress {
 			return m, nil
 		}
-		// In the wide layout, the detail and activity panels share these rows.
+		// Only the interior of the device panel is clickable. In the wide
+		// layout, the detail and activity panels also share these rows.
 		layout := m.panelLayout(m.headerView(), m.footerView())
-		if msg.X < 0 || msg.X >= layout.deviceWidth {
+		if msg.X <= 0 || msg.X >= layout.deviceWidth-1 {
 			return m, nil
 		}
 		row := msg.Y - m.deviceListTop()
