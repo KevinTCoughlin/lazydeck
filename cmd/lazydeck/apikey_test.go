@@ -82,3 +82,14 @@ func TestAPIKeyCreateWithDevices(t *testing.T) {
 		}
 	}
 }
+
+func TestAPIKeyCreateRejectsEmptyDevicesFlag(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "api-keys.json")
+	for _, value := range []string{"", "   ", ",", " , "} {
+		var out, errOut bytes.Buffer
+		err := runAPIKey([]string{"create", "--name", "ci", "--scopes", "read", "--devices", value}, path, &out, &errOut, time.Now())
+		if err == nil || out.Len() != 0 {
+			t.Errorf("--devices %q: err = %v, stdout = %q; want error and no key", value, err, out.String())
+		}
+	}
+}
