@@ -1466,12 +1466,10 @@ func (m Model) panelLayout(header, footer string) panelGeometry {
 		}
 	}
 
-	// Three stacked panels need 3 lines each for their borders and title.
-	// Their floor used to be 6 lines each, which on a terminal shorter
-	// than about 22 lines made the view taller than the screen, and Bubble
-	// Tea then dropped the header off the top.
-	usableHeight := max(9, bodyHeight)
-	deviceHeight := max(3, usableHeight*40/100)
+	// Allow three lines per stacked panel for its borders and title, plus
+	// one device row so keyboard navigation never selects an invisible row.
+	usableHeight := max(10, bodyHeight)
+	deviceHeight := max(4, usableHeight*40/100)
 	detailHeight := max(3, usableHeight*30/100)
 	logHeight := max(3, usableHeight-deviceHeight-detailHeight)
 	return panelGeometry{
