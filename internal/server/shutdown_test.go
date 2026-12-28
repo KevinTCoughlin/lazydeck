@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/kevintcoughlin/lazydeck/internal/config"
+	"github.com/kevintcoughlin/lazydeck/internal/jobs"
 )
 
 // gateClient blocks Deploy until the job context is cancelled. The pause
@@ -146,6 +148,58 @@ func TestRunShutdownWaitsForInFlightJobWithEventStreamOpen(t *testing.T) {
 	case <-gate.done:
 	default:
 		t.Fatal("Run returned while deploy was still unwinding; shutdown did not wait for the job")
+	}
+}
+
+func TestWaitForShutdownOnListenerErrorReapsInFlightJob(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	serveCtx, serveCancel := context.WithCancel(ctx)
+	defer serveCancel()
+
+	mgr := jobs.NewManager(1)
+	started := make(chan struct{})
+	done := make(chan struct{})
+	if _, err := mgr.Submit("deck", "deploy", func(jobCtx context.Context, _ func(string)) error {
+		close(started)
+		<-jobCtx.Done()
+		time.Sleep(150 * time.Millisecond)
+		close(done)
+		return jobCtx.Err()
+	}); err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+	<-started
+
+	boom := errors.New("accept failed")
+	serveErr := make(chan error, 1)
+	serveErr <- boom
+
+	err := waitForShutdown(ctx, serveCancel, []*http.Server{{}}, serveErr, mgr)
+	if !errors.Is(err, boom) {
+		t.Fatalf("waitForShutdown err = %v, want %v", err, boom)
+	}
+	if serveCtx.Err() == nil {
+		t.Fatal("waitForShutdown did not cancel serveCtx on listener error")
+	}
+	select {
+	case <-done:
+	default:
+		t.Fatal("waitForShutdown returned while in-flight job was still unwinding")
+	}
+}
+
+func TestWaitForShutdownOnErrServerClosedReturnsNil(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	_, serveCancel := context.WithCancel(ctx)
+	defer serveCancel()
+
+	serveErr := make(chan error, 1)
+	serveErr <- http.ErrServerClosed
+
+	if err := waitForShutdown(ctx, serveCancel, []*http.Server{{}}, serveErr, jobs.NewManager(1)); err != nil {
+		t.Fatalf("waitForShutdown err = %v, want nil", err)
 	}
 }
 

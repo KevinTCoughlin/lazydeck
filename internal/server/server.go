@@ -468,11 +468,13 @@ func Run(ctx context.Context, cli devkitClient, cfg *config.Config, opts Options
 	if opts.APIKeysPath != "" {
 		apiServer.keys = apikey.NewStore(opts.APIKeysPath)
 	}
-	// Parent every request context on the serve context.
+	// Parent every request context on serveCtx (derived from ctx).
 	// http.Server.Shutdown does not cancel handlers; it only waits for them
 	// to return. Job SSE streams block in that wait until the request
 	// context ends, so without this they hold Shutdown until the deadline.
-	requestBase := func(net.Listener) context.Context { return ctx }
+	serveCtx, serveCancel := context.WithCancel(ctx)
+	defer serveCancel()
+	requestBase := func(net.Listener) context.Context { return serveCtx }
 	loopbackSrv := &http.Server{
 		Handler:           apiServer.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -491,34 +493,45 @@ func Run(ctx context.Context, cli devkitClient, cfg *config.Config, opts Options
 		go func() { serveErr <- netSrv.Serve(netListener) }()
 	}
 
+	return waitForShutdown(ctx, serveCancel, servers, serveErr, apiServer.jobs)
+}
+
+// waitForShutdown blocks until either ctx is cancelled or a listener exits
+// unexpectedly on serveErr, then cancels request contexts, drains the HTTP
+// servers, and cancels and awaits in-flight jobs before returning so detached
+// subprocess groups are not left orphaned on either exit path.
+func waitForShutdown(ctx context.Context, serveCancel context.CancelFunc, servers []*http.Server, serveErr <-chan error, jobMgr *jobs.Manager) error {
+	var listenerErr error
 	select {
 	case err := <-serveErr:
-		for _, srv := range servers {
+		listenerErr = err
+		serveCancel()
+	case <-ctx.Done():
+	}
+
+	// Drain HTTP first so a handler still inside Submit finishes
+	// publishing its job before jobs.Shutdown waits. This deadline is
+	// not reused below: a handler that ignores cancellation can consume
+	// all of it, and jobs.Shutdown on an already-expired context cancels
+	// the job and returns without waiting for the subprocess.
+	httpCtx, httpCancel := context.WithTimeout(context.Background(), shutdownBudget)
+	defer httpCancel()
+	for _, srv := range servers {
+		if err := srv.Shutdown(httpCtx); err != nil {
+			log.Printf("lazydeck serve: graceful HTTP shutdown failed: %v", err)
 			_ = srv.Close()
 		}
-		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			return err
-		}
-		return nil
-	case <-ctx.Done():
-		// Drain HTTP first so a handler still inside Submit finishes
-		// publishing its job before jobs.Shutdown waits. This deadline is
-		// not reused below: a handler that ignores cancellation can consume
-		// all of it, and jobs.Shutdown on an already-expired context cancels
-		// the job and returns without waiting for the subprocess.
-		httpCtx, httpCancel := context.WithTimeout(context.Background(), shutdownBudget)
-		defer httpCancel()
-		for _, srv := range servers {
-			if err := srv.Shutdown(httpCtx); err != nil {
-				log.Printf("lazydeck serve: graceful HTTP shutdown failed: %v", err)
-			}
-		}
-		jobCtx, jobCancel := context.WithTimeout(context.Background(), shutdownBudget)
-		defer jobCancel()
-		if err := apiServer.jobs.Shutdown(jobCtx); err != nil {
-			log.Printf("lazydeck serve: in-flight job(s) did not finish before shutdown timed out: %v", err)
-			return err
-		}
-		return nil
 	}
+	jobCtx, jobCancel := context.WithTimeout(context.Background(), shutdownBudget)
+	defer jobCancel()
+	if err := jobMgr.Shutdown(jobCtx); err != nil {
+		log.Printf("lazydeck serve: in-flight job(s) did not finish before shutdown timed out: %v", err)
+		if listenerErr == nil || errors.Is(listenerErr, http.ErrServerClosed) {
+			return err
+		}
+	}
+	if listenerErr != nil && !errors.Is(listenerErr, http.ErrServerClosed) {
+		return listenerErr
+	}
+	return nil
 }
