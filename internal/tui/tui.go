@@ -1118,10 +1118,12 @@ func (m Model) updateFilterInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	var cmd tea.Cmd
 	m.filterInput, cmd = m.filterInput.Update(msg)
-	if query := m.filterInput.Value(); query != m.filterQuery {
-		m.filterQuery = query
+	query := m.filterInput.Value()
+	// Surrounding whitespace doesn't change the visible device list.
+	if strings.TrimSpace(query) != strings.TrimSpace(m.filterQuery) {
 		m.cursor = 0
 	}
+	m.filterQuery = query
 	return m, cmd
 }
 
