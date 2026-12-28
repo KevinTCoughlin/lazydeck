@@ -171,6 +171,14 @@ func TestServeOutlivesItsStderrReader(t *testing.T) {
 
 // startServeHelper runs `lazydeck serve --fixture` as a subprocess, through
 // wrapper (e.g. nohup) if given, and waits for its connection file.
+//
+// It catches SIGHUP briefly around cmd.Start so the child always starts
+// with SIGHUP at SIG_DFL (POSIX execve resets caught signals to SIG_DFL,
+// whereas inherited SIG_IGN survives exec). Without this, running `go test`
+// from a runner that ignores SIGHUP (e.g. nohup, cron, or headless CI)
+// makes TestServeShutsDownCleanlyOnHangup time out because serveStopSignals
+// sees signal.Ignored(syscall.SIGHUP), and masks whether nohup itself
+// ignored SIGHUP in TestServeUnderNohupIgnoresHangup.
 func startServeHelper(t *testing.T, wrapper ...string) (cmd *exec.Cmd, exited <-chan error, connPath string) {
 	t.Helper()
 	root := t.TempDir()
@@ -184,7 +192,11 @@ func startServeHelper(t *testing.T, wrapper ...string) (cmd *exec.Cmd, exited <-
 		"XDG_RUNTIME_DIR="+filepath.Join(root, "run"),
 		"LAZYDECK_AUTOSTART=0",
 	)
-	if err := cmd.Start(); err != nil {
+	guard := make(chan os.Signal, 1)
+	signal.Notify(guard, syscall.SIGHUP)
+	err := cmd.Start()
+	signal.Stop(guard)
+	if err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
@@ -227,6 +239,22 @@ func TestServeShutsDownCleanlyOnHangup(t *testing.T) {
 	if _, err := os.Stat(connPath); !os.IsNotExist(err) {
 		t.Errorf("connection file still present after shutdown (stat err %v)", err)
 	}
+}
+
+// Regression guard: running `go test` under nohup or a headless runner that
+// ignores SIGHUP must still exercise clean SIGHUP shutdown in the child.
+func TestServeShutsDownCleanlyOnHangupWhenParentIgnoresSIGHUP(t *testing.T) {
+	if os.Getenv("LAZYDECK_TEST_MAIN") == "1" {
+		return
+	}
+	wasIgnored := signal.Ignored(syscall.SIGHUP)
+	signal.Ignore(syscall.SIGHUP)
+	t.Cleanup(func() {
+		if !wasIgnored {
+			signal.Reset(syscall.SIGHUP)
+		}
+	})
+	TestServeShutsDownCleanlyOnHangup(t)
 }
 
 // `nohup lazydeck serve` asks to outlive the terminal: the SIGHUP it was
