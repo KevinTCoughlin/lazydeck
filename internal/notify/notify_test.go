@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestWebhookFormatsDiscordPayload(t *testing.T) {
@@ -135,13 +138,13 @@ func TestPayloadDetection(t *testing.T) {
 }
 
 func TestFanoutReturnsFirstErrorButSendsToAll(t *testing.T) {
-	var calls int
+	var calls atomic.Int32
 	okSender := senderFunc(func(ctx context.Context, ev Event) error {
-		calls++
+		calls.Add(1)
 		return nil
 	})
 	failSender := senderFunc(func(ctx context.Context, ev Event) error {
-		calls++
+		calls.Add(1)
 		return errors.New("unreachable")
 	})
 
@@ -150,8 +153,36 @@ func TestFanoutReturnsFirstErrorButSendsToAll(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an error from the failing sender")
 	}
-	if calls != 3 {
-		t.Fatalf("calls = %d, want 3 (fanout must not short-circuit)", calls)
+	if n := calls.Load(); n != 3 {
+		t.Fatalf("calls = %d, want 3 (fanout must not short-circuit)", n)
+	}
+}
+
+// One webhook that never answers must not cost the others their
+// notification. Senders share the caller's deadline, so sending in turn let
+// a hung first endpoint use it all up and every later one failed at once.
+func TestFanoutHungWebhookDoesNotStarveOthers(t *testing.T) {
+	hung := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body) // so the server notices the client giving up
+		<-r.Context().Done()
+	}))
+	defer hung.Close()
+	delivered := make(chan struct{}, 1)
+	healthy := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		delivered <- struct{}{}
+	}))
+	defer healthy.Close()
+
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	err := Fanout{NewWebhook(hung.URL), NewWebhook(healthy.URL)}.Send(ctx, Event{Operation: "deploy"})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("err = %v, want the hung webhook's deadline error", err)
+	}
+	select {
+	case <-delivered:
+	default:
+		t.Error("the healthy webhook got nothing because another one hung")
 	}
 }
 
