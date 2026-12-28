@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -199,15 +200,20 @@ func formatText(ev Event) string {
 // others).
 type Fanout []Sender
 
-// Send delivers ev to every sender in turn (sequential is fine at this
-// volume — one event per finished job) and returns the first error
-// encountered, after attempting all of them.
+// Send delivers ev to every sender at once and returns the first error, in
+// sender order, after all of them have finished. They share ctx's deadline,
+// so sending in turn let one hung webhook use it up and fail the rest.
 func (f Fanout) Send(ctx context.Context, ev Event) error {
-	var firstErr error
-	for _, s := range f {
-		if err := s.Send(ctx, ev); err != nil && firstErr == nil {
-			firstErr = err
+	errs := make([]error, len(f))
+	var wg sync.WaitGroup
+	for i, s := range f {
+		wg.Go(func() { errs[i] = s.Send(ctx, ev) })
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return err
 		}
 	}
-	return firstErr
+	return nil
 }
