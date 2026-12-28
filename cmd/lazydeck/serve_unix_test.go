@@ -4,13 +4,17 @@ package main
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"syscall"
 	"testing"
 	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/kevintcoughlin/lazydeck/internal/server"
 )
@@ -162,5 +166,134 @@ func TestServeOutlivesItsStderrReader(t *testing.T) {
 	}
 	if _, err := os.Stat(connPath); !os.IsNotExist(err) {
 		t.Errorf("connection file still present after shutdown (stat err %v)", err)
+	}
+}
+
+// startServeHelper runs `lazydeck serve --fixture` as a subprocess, through
+// wrapper (e.g. nohup) if given, and waits for its connection file.
+func startServeHelper(t *testing.T, wrapper ...string) (cmd *exec.Cmd, exited <-chan error, connPath string) {
+	t.Helper()
+	root := t.TempDir()
+	argv := append(wrapper, os.Args[0], "-test.run=^TestMainHelper$", "--", "serve", "--fixture")
+	cmd = exec.Command(argv[0], argv[1:]...)
+	cmd.Env = append(os.Environ(),
+		"LAZYDECK_TEST_MAIN=1",
+		"HOME="+root,
+		"XDG_CONFIG_HOME="+filepath.Join(root, "config"),
+		"XDG_STATE_HOME="+filepath.Join(root, "state"),
+		"XDG_RUNTIME_DIR="+filepath.Join(root, "run"),
+		"LAZYDECK_AUTOSTART=0",
+	)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	t.Cleanup(func() { _ = cmd.Process.Kill() })
+
+	connPath = filepath.Join(root, "run", "lazydeck", "serve.json")
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if info, err := server.ReadConnectionInfo(connPath); err == nil && info.BaseURL != "" {
+			return cmd, done, connPath
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("serve did not write its connection file within 10s")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// Closing the terminal serve runs in sends it SIGHUP. Go's default for that
+// is to die on the spot, which left serve.json behind (so `lazydeck mcp`
+// and the engine plugins refused to start serve again) and any deploy's
+// uv/ssh/rsync children running.
+func TestServeShutsDownCleanlyOnHangup(t *testing.T) {
+	if os.Getenv("LAZYDECK_TEST_MAIN") == "1" {
+		return
+	}
+	cmd, exited, connPath := startServeHelper(t)
+	if err := cmd.Process.Signal(syscall.SIGHUP); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-exited:
+		if err != nil {
+			t.Errorf("serve exited with %v after SIGHUP, want a clean shutdown", err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("serve did not shut down within 15s of SIGHUP")
+	}
+	if _, err := os.Stat(connPath); !os.IsNotExist(err) {
+		t.Errorf("connection file still present after shutdown (stat err %v)", err)
+	}
+}
+
+// `nohup lazydeck serve` asks to outlive the terminal: the SIGHUP it was
+// started ignoring must stay ignored.
+func TestServeUnderNohupIgnoresHangup(t *testing.T) {
+	if os.Getenv("LAZYDECK_TEST_MAIN") == "1" {
+		return
+	}
+	nohup, err := exec.LookPath("nohup")
+	if err != nil {
+		t.Skip("nohup not installed")
+	}
+	cmd, exited, _ := startServeHelper(t, nohup)
+	if err := cmd.Process.Signal(syscall.SIGHUP); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-exited:
+		t.Fatalf("serve exited after SIGHUP under nohup: %v", err)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-exited:
+		if err != nil {
+			t.Errorf("serve exited with %v after SIGTERM, want a clean shutdown", err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("serve did not shut down within 15s of SIGTERM")
+	}
+}
+
+type idleModel struct{}
+
+func (idleModel) Init() tea.Cmd                         { return nil }
+func (m idleModel) Update(tea.Msg) (tea.Model, tea.Cmd) { return m, nil }
+func (idleModel) View() string                          { return "" }
+
+// The TUI has to return from Run on SIGHUP, so that run() reaches
+// Model.Shutdown and stops the device commands still going.
+func TestTUIQuitsOnHangup(t *testing.T) {
+	// Keeps the signal from killing the test binary if quitOnHangup does
+	// not ask for it.
+	guard := make(chan os.Signal, 1)
+	signal.Notify(guard, syscall.SIGHUP)
+	defer signal.Stop(guard)
+
+	p := tea.NewProgram(idleModel{}, tea.WithInput(nil), tea.WithOutput(io.Discard))
+	stop := quitOnHangup(p)
+	defer stop()
+	done := make(chan error, 1)
+	go func() {
+		_, err := p.Run()
+		done <- err
+	}()
+	if err := syscall.Kill(os.Getpid(), syscall.SIGHUP); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("Run = %v, want a clean quit", err)
+		}
+	case <-time.After(10 * time.Second):
+		p.Kill()
+		t.Fatal("the TUI kept running after SIGHUP")
 	}
 }

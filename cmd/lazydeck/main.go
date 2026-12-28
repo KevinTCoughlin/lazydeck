@@ -255,11 +255,39 @@ func run() error {
 
 	m := tui.NewWithUserConfig(cli, cfg, path, userCfg)
 	p := tea.NewProgram(m, tea.WithMouseCellMotion())
+	stopHangup := quitOnHangup(p)
 	_, err = p.Run()
+	stopHangup()
 	// Bubble Tea returns without joining command goroutines. Cancel any
 	// still in flight and wait until their process groups exit.
 	m.Shutdown()
 	return err
+}
+
+// quitOnHangup quits p when the terminal is closed. Bubble Tea handles
+// SIGINT and SIGTERM but not SIGHUP, whose default is to die on the spot:
+// device commands run in process groups of their own, so a deploy's
+// uv/ssh/rsync would carry on with nothing left to stop it. The returned
+// function ends the handling.
+func quitOnHangup(p *tea.Program) (stop func()) {
+	if signal.Ignored(syscall.SIGHUP) {
+		return func() {}
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGHUP)
+	context.AfterFunc(ctx, p.Quit)
+	return stop
+}
+
+// serveStopSignals are the signals that shut serve down cleanly. SIGHUP is
+// one, since closing serve's terminal sends it, unless serve was started
+// with it ignored: `nohup lazydeck serve` is meant to outlive the terminal,
+// and asking for the signal would undo that.
+func serveStopSignals() []os.Signal {
+	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) {
+		signals = append(signals, syscall.SIGHUP)
+	}
+	return signals
 }
 
 // runServe starts the local engine-integration API (issue #13) and blocks
@@ -313,7 +341,7 @@ func runServe(args []string) error {
 	// Ignored, a write to the closed pipe just fails.
 	signal.Ignore(syscall.SIGPIPE)
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), serveStopSignals()...)
 	defer stop()
 
 	if *useFixture {
