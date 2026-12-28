@@ -354,6 +354,33 @@ func TestFilterNarrowsListAndCursor(t *testing.T) {
 	}
 }
 
+func TestFilterWhitespaceEditsKeepSelectedDevice(t *testing.T) {
+	m := newTestModelNamed(t, "steam-deck", "steam-machine", "office-pc")
+	m = sendKey(m, "/")
+	m = sendKey(m, "steam")
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = updated.(Model)
+
+	m = sendKey(m, " ")
+	if m.filterInput.Value() != "steam " {
+		t.Fatalf("expected the input to keep the typed space, got %q", m.filterInput.Value())
+	}
+	if got := m.selectedDeviceIndex(); got != 1 {
+		t.Fatalf("adding trailing space changed the selected device to %d, want 1", got)
+	}
+
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyBackspace})
+	m = updated.(Model)
+	if got := m.selectedDeviceIndex(); got != 1 {
+		t.Fatalf("removing trailing space changed the selected device to %d, want 1", got)
+	}
+
+	m = sendKey(m, "-d")
+	if got := m.selectedDeviceIndex(); got != 0 || m.cursor != 0 {
+		t.Fatalf("narrowing the filter selected device %d at row %d, want device 0 at row 0", got, m.cursor)
+	}
+}
+
 func TestFilteredActionDoesNotTargetHiddenSelection(t *testing.T) {
 	m := newTestModelNamed(t, "steam-deck", "steam-machine")
 	m.selected[0] = true
