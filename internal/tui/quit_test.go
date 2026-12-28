@@ -67,6 +67,32 @@ func TestQuitTerminatesCustomCommandProcessGroup(t *testing.T) {
 	}
 }
 
+// Bubble Tea drops commands it has not started when the program quits: "s"
+// and ctrl+c arriving together can quit before the refresh batch is run.
+// Shutdown used to wait its whole budget for such a command, so quitting
+// froze for 15 seconds.
+func TestShutdownDoesNotWaitForCommandsNeverStarted(t *testing.T) {
+	cfg := &config.Config{Devices: []config.Device{{Name: "dev", Machine: "deck.local"}}}
+	m := NewWithUserConfig(nil, cfg, "", nil)
+	ran := false
+	dropped := m.track(func() tea.Msg { ran = true; return nil })
+
+	done := make(chan struct{})
+	go func() { m.Shutdown(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Shutdown is waiting for a command that was never started")
+	}
+
+	// One Bubble Tea gets to only after Shutdown must not start a process
+	// that nothing would wait for.
+	dropped()
+	if ran {
+		t.Error("a command ran after Shutdown")
+	}
+}
+
 func waitForPID(t *testing.T, pidFile string) int {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)

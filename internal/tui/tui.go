@@ -155,7 +155,22 @@ type Model struct {
 type commandGate struct {
 	ctx    context.Context
 	cancel context.CancelFunc
-	wg     sync.WaitGroup
+	// mu orders begin against Shutdown, so wg.Add never runs once Shutdown
+	// is waiting.
+	mu sync.Mutex
+	wg sync.WaitGroup
+}
+
+// begin counts one more running command, or reports false once the gate has
+// been cancelled: a command that starts after that has nobody waiting for it.
+func (g *commandGate) begin() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.ctx.Err() != nil {
+		return false
+	}
+	g.wg.Add(1)
+	return true
 }
 
 // commandShutdownBudget outlasts the client's 10s WaitDelay after SIGKILL,
@@ -262,15 +277,19 @@ func (m Model) commandContext() context.Context {
 	return m.gate.ctx
 }
 
-// track counts cmd so Shutdown can wait for it. Add happens before the
-// command is handed to Bubble Tea; Done runs when the command returns,
-// including when the process group has been killed.
+// track counts cmd, from when Bubble Tea starts it until it returns
+// (including when the process group has been killed), so Shutdown can wait
+// for it. It is not counted any earlier: Bubble Tea drops commands it has not
+// started when the program quits, and Shutdown would wait for one of those
+// until its budget ran out.
 func (m Model) track(cmd tea.Cmd) tea.Cmd {
 	if cmd == nil || m.gate == nil {
 		return cmd
 	}
-	m.gate.wg.Add(1)
 	return func() tea.Msg {
+		if !m.gate.begin() {
+			return nil
+		}
 		defer m.gate.wg.Done()
 		return cmd()
 	}
@@ -284,7 +303,9 @@ func (m Model) Shutdown() {
 	if m.gate == nil {
 		return
 	}
+	m.gate.mu.Lock()
 	m.gate.cancel()
+	m.gate.mu.Unlock()
 	done := make(chan struct{})
 	go func() {
 		m.gate.wg.Wait()
