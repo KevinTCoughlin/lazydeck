@@ -823,6 +823,9 @@ func TestDiscoverRunsOneSweepAtATime(t *testing.T) {
 	if m.wizard.loading || len(m.wizard.items) != 1 {
 		t.Fatalf("the running sweep's answer should fill the wizard: %+v", m.wizard)
 	}
+	if got := lastLog(m); !strings.Contains(got, "192.0.2.11:32000") {
+		t.Fatalf("shared sweep should also log the result requested by f, got %q", got)
+	}
 	if _, cmd := update(t, sendKey(m, "q"), tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("f")}); cmd == nil {
 		t.Fatal("f should start a new sweep once the last one ended")
 	}
