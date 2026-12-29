@@ -11,6 +11,23 @@ the last release are collected in the open `chore(main): release …` pull
 request rather than an Unreleased section here. Earlier entries follow
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.9](https://github.com/KevinTCoughlin/lazydeck/compare/v0.6.8...v0.6.9) (2026-12-28)
+
+
+### Fixed
+
+* **cli:** reset SIGHUP disposition in hangup test helper so inherited SIG_IGN does not fail tests ([#267](https://github.com/KevinTCoughlin/lazydeck/issues/267)) ([ae55a38](https://github.com/KevinTCoughlin/lazydeck/commit/ae55a385bafcce50b1341bd9437d59681748afcb))
+* **cli:** shut down cleanly when the terminal is closed ([#265](https://github.com/KevinTCoughlin/lazydeck/issues/265)) [skip ci] ([a6ac2b3](https://github.com/KevinTCoughlin/lazydeck/commit/a6ac2b34ec6b4d72ac865cf08a92eb1ae6f4e0f1))
+* **notify:** deliver to every webhook when one of them hangs ([#264](https://github.com/KevinTCoughlin/lazydeck/issues/264)) [skip ci] ([cb81103](https://github.com/KevinTCoughlin/lazydeck/commit/cb811031003f4b1cd73450682815eec933cc4c3d))
+* **server:** cancel requests and reap in-flight jobs on listener error ([#263](https://github.com/KevinTCoughlin/lazydeck/issues/263)) ([ec7a494](https://github.com/KevinTCoughlin/lazydeck/commit/ec7a4941a2c627f62aba98f9575160ccfdbf6b46))
+* **tui:** don't freeze for 15 seconds when quitting during a refresh ([#266](https://github.com/KevinTCoughlin/lazydeck/issues/266)) [skip ci] ([388bd7f](https://github.com/KevinTCoughlin/lazydeck/commit/388bd7fd5f5c3eb18ac2b200510d461a19d0c67f))
+* **tui:** preserve selection when editing filter whitespace ([#261](https://github.com/KevinTCoughlin/lazydeck/issues/261)) ([2c1c3ec](https://github.com/KevinTCoughlin/lazydeck/commit/2c1c3ec38b22c75f48bec3d951b15098411015c8))
+
+
+### Dependencies
+
+* bump library/debian in /packaging/container in the docker group ([#270](https://github.com/KevinTCoughlin/lazydeck/issues/270)) ([510731b](https://github.com/KevinTCoughlin/lazydeck/commit/510731bc48cd799eeb7eb6855dd1148c19915021))
+
 ## [0.6.8](https://github.com/KevinTCoughlin/lazydeck/compare/v0.6.7...v0.6.8) (2026-12-27)
 
 
