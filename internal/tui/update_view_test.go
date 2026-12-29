@@ -884,6 +884,35 @@ func TestActivityLogReleasesDroppedEntries(t *testing.T) {
 	}
 }
 
+func TestFindLogsInFlightWizardDiscovery(t *testing.T) {
+	// Closing the wizard without pressing f still drops the sweep result.
+	dropped := newTestModel(t, 1)
+	dropped, _ = update(t, dropped, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
+	dropped, _ = update(t, dropped, tea.KeyMsg{Type: tea.KeyEsc})
+	before := len(dropped.log)
+	dropped, _ = update(t, dropped, discoverResultMsg{
+		forWizard: true,
+		found:     []client.DiscoveredDevice{{Name: "oled", Address: "192.0.2.11", Port: 22}},
+	})
+	if len(dropped.log) != before {
+		t.Fatalf("closed wizard sweep without f logged %q, want no new log entries", dropped.log[before:])
+	}
+
+	// Pressing f while the wizard's sweep is still running asks for its result
+	// to be logged once it finishes.
+	m := newTestModel(t, 1)
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}})
+	m, _ = update(t, m, discoverResultMsg{
+		forWizard: true,
+		found:     []client.DiscoveredDevice{{Name: "oled", Address: "192.0.2.11", Port: 22}},
+	})
+	if got := lastLog(m); !strings.Contains(got, "oled") || !strings.Contains(got, "192.0.2.11:22") {
+		t.Fatalf("lastLog = %q, want discovered device oled at 192.0.2.11:22", got)
+	}
+}
+
 func TestWizardDiscoveryStatusFitsNarrowTerminal(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
