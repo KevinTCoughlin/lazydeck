@@ -629,9 +629,11 @@ const maxLogEntries = 1000
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := m.update(msg)
 	if model, ok := next.(Model); ok && len(model.log) > maxLogEntries {
-		// Appending past the slice's capacity copies only what is kept,
-		// so the dropped entries are freed.
-		model.log = model.log[len(model.log)-maxLogEntries:]
+		// Copy only the retained tail into a fresh slice so dropped entries
+		// and the oversized backing array are released immediately.
+		kept := make([]string, maxLogEntries)
+		copy(kept, model.log[len(model.log)-maxLogEntries:])
+		model.log = kept
 		next = model
 	}
 	return next, cmd

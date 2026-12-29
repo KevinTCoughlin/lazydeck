@@ -865,6 +865,25 @@ func TestActivityLogIsBounded(t *testing.T) {
 	}
 }
 
+func TestActivityLogReleasesDroppedEntries(t *testing.T) {
+	m := newTestModel(t, 1)
+	games := make([]any, 3000)
+	for i := range games {
+		games[i] = fmt.Sprintf("game%d", i)
+	}
+	id, _ := m.beginOp(0)
+	m, _ = update(t, m, listGamesResultMsg{index: 0, opID: id, games: games})
+	if len(m.log) != maxLogEntries {
+		t.Fatalf("len(m.log) = %d, want %d", len(m.log), maxLogEntries)
+	}
+	if cap(m.log) != maxLogEntries {
+		t.Fatalf("cap(m.log) = %d, want %d (dropped entries remain pinned in backing array)", cap(m.log), maxLogEntries)
+	}
+	if m.log[0] != "  - game2000" || lastLog(m) != "  - game2999" {
+		t.Fatalf("retained range = [%q .. %q], want [%q .. %q]", m.log[0], lastLog(m), "  - game2000", "  - game2999")
+	}
+}
+
 func TestWizardDiscoveryStatusFitsNarrowTerminal(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
