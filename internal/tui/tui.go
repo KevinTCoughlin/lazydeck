@@ -124,8 +124,12 @@ type Model struct {
 	// discovering is set while an mDNS sweep (f, or the a wizard) runs.
 	// One sweep at a time: each is a uv + Python process browsing for
 	// several seconds, and a key held down or the wizard opened and
-	// closed in a row used to start one per press.
+	// closed in a row used to start one per press. discoverLog records
+	// whether the caller also wants the sweep's result written to the
+	// activity log (so pressing f while a wizard sweep is in flight does
+	// not lose the result after the wizard is closed).
 	discovering bool
+	discoverLog bool
 
 	// refreshInterval, when > 0, drives a background tea.Tick that
 	// re-refreshes every device's status on a schedule (see issue #3).
@@ -800,7 +804,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case discoverResultMsg:
+		logResult := m.discoverLog
 		m.discovering = false
+		m.discoverLog = false
 		if m.mode == modeWizard && m.wizard.loading {
 			m.wizard.loading = false
 			m.wizard.err = msg.err
@@ -808,7 +814,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.wizard.cursor = 0
 			return m, nil
 		}
-		if msg.forWizard {
+		if msg.forWizard && !logResult {
 			return m, nil // the wizard was closed before the sweep ended
 		}
 		if msg.err != nil {
@@ -932,10 +938,12 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, m.track(listGamesCmd(m.commandContext(), m.cli, i, id, m.devices[i].dev))
 	case "f":
 		if m.discovering {
+			m.discoverLog = true
 			m.log = append(m.log, "discovery is already running")
 			break
 		}
 		m.discovering = true
+		m.discoverLog = true
 		m.log = append(m.log, "discovering devkits on the LAN (mDNS, ~4s)...")
 		return m, m.track(discoverCmd(m.commandContext(), m.cli, false))
 	case "a":
@@ -946,6 +954,7 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.discovering = true
+		m.discoverLog = false
 		return m, m.track(discoverCmd(m.commandContext(), m.cli, true))
 	case "?":
 		m.mode = modeHelp
