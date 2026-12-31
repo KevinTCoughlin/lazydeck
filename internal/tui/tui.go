@@ -812,7 +812,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.wizard.err = msg.err
 			m.wizard.items = msg.found
 			m.wizard.cursor = 0
-			return m, nil
+			if !logResult {
+				return m, nil
+			}
 		}
 		if msg.forWizard && !logResult {
 			return m, nil // the wizard was closed before the sweep ended
