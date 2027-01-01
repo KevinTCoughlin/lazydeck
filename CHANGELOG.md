@@ -11,6 +11,15 @@ the last release are collected in the open `chore(main): release …` pull
 request rather than an Unreleased section here. Earlier entries follow
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.10](https://github.com/KevinTCoughlin/lazydeck/compare/v0.6.9...v0.6.10) (2027-01-01)
+
+
+### Fixed
+
+* **tui:** copy retained activity log tail so dropped entries are freed ([#274](https://github.com/KevinTCoughlin/lazydeck/issues/274)) ([09f69bc](https://github.com/KevinTCoughlin/lazydeck/commit/09f69bc8e8939904dd30aeb6c6cebc770708f40d))
+* **tui:** log in-flight wizard discovery results when f is pressed ([#275](https://github.com/KevinTCoughlin/lazydeck/issues/275)) ([6d37d3b](https://github.com/KevinTCoughlin/lazydeck/commit/6d37d3bc96c044e653c31dcb8d051f798b136737))
+* **tui:** preserve wizard endpoints beside long device names ([#279](https://github.com/KevinTCoughlin/lazydeck/issues/279)) ([35b4f48](https://github.com/KevinTCoughlin/lazydeck/commit/35b4f48f3b3730757f231705425bdac81b52c6f7))
+
 ## [0.6.9](https://github.com/KevinTCoughlin/lazydeck/compare/v0.6.8...v0.6.9) (2026-12-28)
 
 
