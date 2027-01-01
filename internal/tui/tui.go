@@ -1852,7 +1852,12 @@ func (m Model) wizardView() string {
 				line = cursor + name + status
 			}
 		} else if lipgloss.Width(line) > width {
-			// Drop alignment padding before truncating the endpoint.
+			// Drop alignment padding and shorten the name before cutting
+			// into the endpoint, which distinguishes devices with similar names.
+			nameWidth := width - lipgloss.Width(cursor+" "+endpoint)
+			if nameWidth > 0 && lipgloss.Width(name) > nameWidth {
+				name = truncate(name, nameWidth-1)
+			}
 			line = cursor + name + " " + endpoint
 		}
 		if lipgloss.Width(line) > m.viewWidth() {
